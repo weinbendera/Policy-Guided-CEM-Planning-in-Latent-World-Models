@@ -76,7 +76,10 @@ def load_runs(root: pathlib.Path) -> list[RunResult]:
 
 
 def runs_frame(runs: list[RunResult]) -> pd.DataFrame:
-    """One row per run: method, goal offset, seed, N, N_π, I, split and the metrics.
+    """One row per run: method, agent, goal offset, seed, N, N_π, I, split and the metrics.
+
+    `agent` is the training experiment the run's agent came from (the parent folder of its
+    `sac.run_directory`, e.g. `pusht`), or `none` for the baseline.
 
     Args:
         runs: From `load_runs`.
@@ -88,9 +91,15 @@ def runs_frame(runs: list[RunResult]) -> pd.DataFrame:
     for run in runs:
         config = run.config
         uses_planner = config.method != "sac_only"
+        agent = (
+            pathlib.Path(config.sac.run_directory).parent.name
+            if config.sac.run_directory is not None
+            else "none"
+        )
         rows.append(
             {
                 "method": config.method,
+                "agent": agent,
                 "goal_offset_steps": config.evaluation.goal_offset_steps,
                 "episode_split": config.evaluation.episode_split,
                 "seed": config.seed,
@@ -109,9 +118,10 @@ def runs_frame(runs: list[RunResult]) -> pd.DataFrame:
 def success_rate_table(runs: list[RunResult]) -> pd.DataFrame:
     """Success rate per method as mean ± 95% CI over seeds, with p-values against the baseline.
 
-    One row per configuration: goal offset, method, N and N_π (so compute-sweep runs get their
-    own rows). The p-value is a paired t-test by seed against the baseline at the same goal
-    offset and N, over the seeds both have. Only runs on the test split count.
+    One row per configuration: goal offset, method, agent, N and N_π (so compute-sweep runs and
+    agent variants get their own rows). The p-value is a paired t-test by seed against the
+    baseline at the same goal offset and N, over the seeds both have. Only runs on the test split
+    count.
 
     Args:
         runs: Evaluation runs, several seeds per method.
@@ -121,9 +131,11 @@ def success_rate_table(runs: list[RunResult]) -> pd.DataFrame:
     """
     frame = runs_frame(runs)
     frame = frame[frame.episode_split == "test"]
-    keys = ["goal_offset_steps", "method", "num_samples", "num_policy_samples"]
+    keys = ["goal_offset_steps", "method", "agent", "num_samples", "num_policy_samples"]
     rows = []
-    for (goal_offset_steps, method, num_samples, num_policy_samples), group in frame.groupby(keys):
+    for (goal_offset_steps, method, agent, num_samples, num_policy_samples), group in frame.groupby(
+        keys
+    ):
         by_seed = group.groupby("seed").success_rate.mean()
         mean, half_width = statistics.confidence_interval_95(by_seed.to_numpy())
         baseline_num_samples = num_samples if method != "sac_only" else 300
@@ -149,6 +161,7 @@ def success_rate_table(runs: list[RunResult]) -> pd.DataFrame:
             {
                 "goal_offset_steps": goal_offset_steps,
                 "method": method,
+                "agent": agent,
                 "num_samples": num_samples,
                 "num_policy_samples": num_policy_samples,
                 "mean_success_rate": mean,
@@ -160,23 +173,29 @@ def success_rate_table(runs: list[RunResult]) -> pd.DataFrame:
         )
     table = pd.DataFrame(rows)
     table["method_order"] = table.method.map(METHODS.index)
-    table = table.sort_values(["goal_offset_steps", "method_order", "num_samples"]).drop(
+    table = table.sort_values(["goal_offset_steps", "agent", "method_order", "num_samples"]).drop(
         columns="method_order"
     )
     table = table.reset_index(drop=True)
     return table
 
 
-def main_configurations(table: pd.DataFrame) -> pd.DataFrame:
+def main_configurations(table: pd.DataFrame, agent: str) -> pd.DataFrame:
     """The reported configuration of each method: N = 300 and N_π ∈ {0, 15} (no sweeps).
 
     Args:
         table: From `success_rate_table`.
+        agent: Which agent's runs to keep (a training experiment name, e.g. `pusht`); the
+            baseline's are always kept.
 
     Returns:
         The rows of the reported configurations.
     """
-    is_main = table.num_samples.isin([0, 300]) & table.num_policy_samples.isin([0, 15])
+    is_main = (
+        table.num_samples.isin([0, 300])
+        & table.num_policy_samples.isin([0, 15])
+        & table.agent.isin(["none", agent])
+    )
     main_table = table[is_main].reset_index(drop=True)
     return main_table
 
@@ -198,16 +217,17 @@ def _style_axes(axes: figure.Axes) -> None:
     axes.xaxis.label.set_color(_TEXT_COLOR)
 
 
-def plot_success_rates(table: pd.DataFrame) -> figure.Figure:
+def plot_success_rates(table: pd.DataFrame, agent: str) -> figure.Figure:
     """Bar chart of success rate per method with 95% CI error bars, grouped by goal offset.
 
     Args:
         table: From `success_rate_table` (its reported configurations are plotted).
+        agent: The agent whose guided runs to plot (a training experiment name).
 
     Returns:
         The figure.
     """
-    main_table = main_configurations(table)
+    main_table = main_configurations(table=table, agent=agent)
     goal_offsets = sorted(main_table.goal_offset_steps.unique())
     methods = [method for method in METHODS if method in set(main_table.method)]
     fig = figure.Figure(figsize=(7.5, 3.6), layout="constrained")
@@ -248,13 +268,14 @@ def plot_success_rates(table: pd.DataFrame) -> figure.Figure:
     return fig
 
 
-def plot_success_vs_compute(runs: list[RunResult]) -> figure.Figure:
+def plot_success_vs_compute(runs: list[RunResult], agent: str) -> figure.Figure:
     """Success rate against imagined rollouts per decision (N × I), one line per method.
 
     Uses the 25-step-goal test runs with N_π ∈ {0, 15}; error bars are 95% CIs over seeds.
 
     Args:
         runs: Evaluation runs at several CEM budgets.
+        agent: The agent whose guided runs to plot (a training experiment name).
 
     Returns:
         The figure.
@@ -262,6 +283,7 @@ def plot_success_vs_compute(runs: list[RunResult]) -> figure.Figure:
     frame = runs_frame(runs)
     frame = frame[
         (frame.episode_split == "test")
+        & frame.agent.isin(["none", agent])
         & (frame.method != "sac_only")
         & frame.num_policy_samples.isin([0, 15])
         & (frame.goal_offset_steps == frame.goal_offset_steps.min())
@@ -301,13 +323,14 @@ def plot_success_vs_compute(runs: list[RunResult]) -> figure.Figure:
     return fig
 
 
-def plot_success_vs_policy_samples(runs: list[RunResult]) -> figure.Figure:
+def plot_success_vs_policy_samples(runs: list[RunResult], agent: str) -> figure.Figure:
     """Success rate against N_π, the policy-proposed candidates, for the proposal methods.
 
     Uses the 25-step-goal test runs at N = 300; error bars are 95% CIs over seeds.
 
     Args:
         runs: Evaluation runs with several N_π.
+        agent: The agent whose guided runs to plot (a training experiment name).
 
     Returns:
         The figure.
@@ -315,6 +338,7 @@ def plot_success_vs_policy_samples(runs: list[RunResult]) -> figure.Figure:
     frame = runs_frame(runs)
     frame = frame[
         (frame.episode_split == "test")
+        & frame.agent.isin(["none", agent])
         & (frame.num_samples == 300)
         & (frame.goal_offset_steps == frame.goal_offset_steps.min())
         & frame.method.isin(["baseline", "proposals_only", "guided_cem"])
@@ -361,16 +385,17 @@ def plot_success_vs_policy_samples(runs: list[RunResult]) -> figure.Figure:
     return fig
 
 
-def plot_success_vs_goal_distance(table: pd.DataFrame) -> figure.Figure:
+def plot_success_vs_goal_distance(table: pd.DataFrame, agent: str) -> figure.Figure:
     """Success rate against goal offset, one line per method (reported configurations).
 
     Args:
         table: From `success_rate_table`.
+        agent: The agent whose guided runs to plot (a training experiment name).
 
     Returns:
         The figure.
     """
-    main_table = main_configurations(table)
+    main_table = main_configurations(table=table, agent=agent)
     fig = figure.Figure(figsize=(5.5, 3.6), layout="constrained")
     axes = fig.add_subplot()
     for method in METHODS:

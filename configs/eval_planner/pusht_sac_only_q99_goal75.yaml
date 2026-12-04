@@ -1,0 +1,60 @@
+# VARIANT: the agent trained with c = the 99th percentile of |z-scored action| (configs/train_sac/pusht_action_scale_q99.yaml).
+# Longer goals: 75 env steps ahead, budget 150 (docs/algorithms.md §4).
+# LeWM + SAC alone on Push-T: act with the policy's mean action, no planning
+# (docs/algorithms.md §3 table). The cem block is unused by this method.
+
+hydra:
+  run:
+    dir: outputs/eval_planner/${hydra:job.config_name}/${now:%Y-%m-%d_%H-%M-%S}_${oc.env:SLURM_JOB_ID,local}  # job id: parallel jobs never share a directory
+  job:
+    chdir: false
+
+method: sac_only  # baseline | sac_only | proposals_only | critic_only | guided_cem
+seed: 42  # upstream eval seed; vary 1..5 on the command line for the reported runs
+device: cuda
+
+world_model:
+  checkpoint: quentinll/lewm-pusht  # downloads to $STABLEWM_HOME/checkpoints/ on first use
+  history_size: 3  # h, LeWM predictor context
+  image_size: 224  # LeWM ViT input
+
+environment:
+  name: pusht  # key in pgcem.environments; the task's mechanics live in that package
+  num_envs: 50  # one per evaluation episode, as upstream
+
+dataset:
+  name: pusht_expert_train
+  cache_dir: null  # null = stable-worldmodel default ($STABLEWM_HOME)
+  keys_to_cache: [action, proprio, state]  # upstream
+  split:  # by episode; identical in every config, so all runs and methods share one split
+    seed: 0  # the split's own seed, separate from the run's seed
+    validation_fraction: 0.05
+    test_fraction: 0.05  # the remaining 90% is for training
+
+evaluation:
+  num_episodes: 50  # upstream
+  episode_split: test  # test = held-out episodes | all = upstream's protocol
+  goal_offset_steps: 75  # longer than upstream's 25; LeWM + CEM is at 96% there
+  eval_budget: 150  # env steps per episode: 2 × the offset, as upstream's 50 for 25
+  save_videos: true
+
+planning:
+  horizon: 1  # the agent picks one block per decision
+  receding_horizon: 1  # closed loop: act at every block (docs/algorithms.md, Decisions)
+  action_block: 5  # frameskip: env steps per block, upstream
+  warm_start: false  # nothing to warm-start
+
+cem:
+  num_samples: 300  # N, upstream solver/cem.yaml
+  num_elites: 30  # K, upstream
+  num_iterations: 30  # I, upstream
+  initial_action_std: 1.0  # σ₀, upstream var_scale
+  batch_size: 1  # environments solved together; upstream solver/cem.yaml, which fixes its random stream
+  context_size: 1  # latents the predictor starts each plan from: upstream's 1 (docs/algorithms.md, Decisions)
+  num_policy_samples: 0  # N_π: no policy proposals
+  scoring: cost  # cost = C (Eq. 1) | objective = J (Eq. 10)
+
+sac:
+  run_directory: outputs/train_sac/pusht_action_scale_q99/2026-12-04_02-03-38_307468  # the c = q99 agent (job 307468; open question in docs/algorithms.md)
+  checkpoint: checkpoint_final.pt  # our choice: the agent at the end of training
+  discount: null  # γ for J; unused when scoring by cost
