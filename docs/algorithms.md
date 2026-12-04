@@ -160,4 +160,18 @@ Hansen et al. (2024), paper and official code.
 
 ## Open questions
 
-None at the moment.
+**Action scale c: the maximum lets SAC exploit the world model (found 2026-12-04).** With
+c = max |z-scored action| = 9.836 (an outlier: the 99.9th percentile is 4.3, the 99th 3.0), the
+policy of the main run (`configs/train_sac/pusht.yaml`, job 307352) saturates at ±c by iteration
+200: median |a| = 9.8 with 79% of action dimensions above 9, against an expert median of 0.56.
+LeWM rates those out-of-data blocks better than the expert's (predicted Eq. 3 reward 69.6 vs
+37.6 on validation states, 25-step goals) because its predicted latents shrink toward the origin
+(|ẑ| 9.1 vs 13.9 for real frames), which lowers d(ẑ, z_g) for any goal. Imagined reward rises
+while the agent, acting alone in the real environment, leaves the arena (validation success
+0–5%, position error ~1600). Options:
+
+1. Keep c = max (as decided above) and report the exploitation.
+2. c = the 99th percentile of |z-scored action| (3.011): still covers almost all of the data,
+   without the outlier. Run as `configs/train_sac/pusht_action_scale_q99.yaml` (job 307468),
+   evaluated with the `pusht_<method>_q99*.yaml` configs, so both are ready to compare.
+3. Keep c and penalize out-of-data actions or latents (a method change not yet specified).
