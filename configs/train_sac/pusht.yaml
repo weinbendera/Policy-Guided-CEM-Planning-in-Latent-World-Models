@@ -1,7 +1,6 @@
 # Goal-conditioned SAC trained inside the frozen LeWM on Push-T (docs/algorithms.md §2).
 # SAC values cite Haarnoja et al. (2018), Appendix D, Table 1, which counts env steps; here one
 # step is an action block (5 env steps), so γ in particular may need revisiting.
-# `???` marks a value still to be set; its comment says how (docs/roadmap.md).
 
 hydra:
   run:
@@ -39,7 +38,7 @@ frame_latents:  # z of every dataset frame, encoded once (random frame reads cos
   num_workers: 6  # DataLoader workers decompressing chunks
 
 imagination:
-  num_start_states: ???  # start states encoded per iteration; size with a short run (step 3)
+  num_start_states: 256  # start states per iteration: 2560 imagined transitions; sized 2026-12-03 (collection 0.25 s)
   rollout_length: 10  # T_I blocks per imagined episode = the 50-step eval budget; no termination
 
 policy:
@@ -61,10 +60,10 @@ sac:
   learn_temperature: true  # tune α by Eq. 8
   initial_temperature: 1.0  # our choice: log α = 0 at the start
   target_entropy: -10.0  # ℋ̄ = −A, the usual choice when α is tuned
-  updates_per_iteration: ???  # gradient steps per iteration; size with a short run (step 3)
+  updates_per_iteration: 256  # gradient steps per iteration: each transition replayed ~25 times in the 1M buffer; sized 2026-12-03
 
 training:
-  num_iterations: ???  # imagination + update rounds; size with a short run (step 3)
+  num_iterations: 3000  # imagination + update rounds: ~0.77M gradient steps, ~3-4 h on a T4; sized 2026-12-03
   save_every: 100  # our choice: checkpoint_iter_<n>.pt every this many iterations
   resume_from: null  # a checkpoint path; also set hydra.run.dir to that run's directory
   validation:

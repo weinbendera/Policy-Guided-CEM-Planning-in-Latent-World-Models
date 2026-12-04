@@ -154,6 +154,30 @@ example, the compute-vs-success comparison varies the CEM population:
 uv run python lewm/eval.py --config-name=pusht policy=quentinll/lewm-pusht solver.num_samples=100 seed=1
 ```
 
+## Running our experiments
+
+Our code reproduces that baseline exactly: `pusht_baseline_upstream.yaml` draws the
+same 50 episodes as `lewm/eval.py` and matches it episode for episode (96%). Every
+run writes its config, `metadata.json`, `metrics.json` (with per-episode results) and
+videos to `outputs/<script>/<experiment>/<timestamp>_<Slurm job id>/`.
+
+1. **Train SAC.** The first run encodes every dataset frame once into
+   `$STABLEWM_HOME/latents/` (about an hour, ~1.8 GB), because random frame reads
+   are slow; later runs load that file.
+   ```bash
+   sbatch -J sac_pusht -c 16 slurm/gpu.sbatch scripts/train_sac.py --config-name=pusht
+   ```
+2. **Point the evaluations at the agent.** Set `sac.run_directory` in the
+   non-baseline `configs/eval_planner/` files to that run's directory.
+3. **Evaluate** each method, goal distance and seed (1–5):
+   ```bash
+   sbatch -J pusht_guided_cem_s1 slurm/gpu.sbatch scripts/eval_planner.py --config-name=pusht_guided_cem seed=1
+   ```
+   The compute study overrides `cem.num_samples` (75, 150) or
+   `cem.num_policy_samples` (30, 75) on the command line.
+4. **Plot.** Run `notebooks/results.ipynb`; it reads `outputs/` and saves the report
+   figures to `figures/`.
+
 ## How LeWM plans
 
 These are the facts about LeWM's planner that the SAC agent and guided planner
