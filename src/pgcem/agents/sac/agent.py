@@ -6,11 +6,15 @@
 
 from __future__ import annotations
 
+import copy
+import pathlib
+
+import omegaconf
 import torch
 from torch import nn
 
 from pgcem.agents.base import agent as base_agent
-from pgcem.agents.sac import gaussian_policy, twin_critic
+from pgcem.agents.sac import gaussian_policy, losses, twin_critic
 from pgcem.training import replay_buffer
 
 
@@ -24,7 +28,11 @@ def polyak_update(online: nn.Module, target: nn.Module, target_update_rate: floa
         target: The target critics (θ̄), updated in place.
         target_update_rate: τ.
     """
-    raise NotImplementedError
+    with torch.no_grad():
+        for online_parameter, target_parameter in zip(
+            online.parameters(), target.parameters(), strict=True
+        ):
+            target_parameter.lerp_(online_parameter, target_update_rate)  # θ̄ ← τθ + (1 − τ)θ̄
 
 
 class SACAgent(base_agent.Agent):
@@ -59,12 +67,31 @@ class SACAgent(base_agent.Agent):
         learn_temperature: bool,
         target_entropy: float,
     ) -> None:
-        raise NotImplementedError
+        self.policy = policy  # π_φ
+        self.critics = critics  # Q₁, Q₂
+        self.target_critics = target_critics  # Q̄₁, Q̄₂
+        self.target_critics.requires_grad_(False)
+        self.discount = discount  # γ
+        self.target_update_rate = target_update_rate  # τ
+        self.learn_temperature = learn_temperature
+        self.target_entropy = target_entropy  # ℋ̄
+        device = next(policy.parameters()).device
+        self.log_temperature = (
+            torch.tensor(  # log α
+                float(initial_temperature), device=device
+            )
+            .log()
+            .requires_grad_(learn_temperature)
+        )
+        self.policy_optimizer = torch.optim.Adam(policy.parameters(), lr=learning_rate)
+        self.critic_optimizer = torch.optim.Adam(critics.parameters(), lr=learning_rate)
+        self.temperature_optimizer = torch.optim.Adam([self.log_temperature], lr=learning_rate)
 
     @property
     def temperature(self) -> torch.Tensor:
         """α, the current entropy temperature."""
-        raise NotImplementedError
+        temperature = self.log_temperature.detach().exp()  # α
+        return temperature
 
     def act(self, latent_history: torch.Tensor, goal_latents: torch.Tensor) -> torch.Tensor:
         """The policy's mean action c · tanh(μ_φ) (`GaussianPolicy.mean_actions`).
@@ -76,7 +103,8 @@ class SACAgent(base_agent.Agent):
         Returns:
             Action blocks. Shape (B, A).
         """
-        raise NotImplementedError
+        actions = self.policy.mean_actions(latent_history=latent_history, goal_latents=goal_latents)
+        return actions
 
     def sample_actions(
         self,
@@ -94,7 +122,10 @@ class SACAgent(base_agent.Agent):
         Returns:
             Action blocks. Shape (B, A).
         """
-        raise NotImplementedError
+        actions, _ = self.policy.sample(
+            latent_history=latent_history, goal_latents=goal_latents, generator=generator
+        )
+        return actions
 
     def action_values(
         self,
@@ -112,7 +143,11 @@ class SACAgent(base_agent.Agent):
         Returns:
             Values. Shape (B,).
         """
-        raise NotImplementedError
+        q_values_1, q_values_2 = self.critics(
+            latent_history=latent_history, actions=actions, goal_latents=goal_latents
+        )
+        min_q_values = torch.minimum(q_values_1, q_values_2)  # min(Q₁, Q₂), (B,)
+        return min_q_values
 
     def update(
         self, batch: replay_buffer.Transitions, generator: torch.Generator
@@ -129,11 +164,118 @@ class SACAgent(base_agent.Agent):
         Returns:
             Scalars to log: the three losses, α, mean Q and mean log π.
         """
-        raise NotImplementedError
+        temperature = self.temperature  # α, detached
+        next_latent_history = batch.next_latent_history  # z_{t−h+2:t+1}, (B, h, D)
+
+        # UPDATE CRITICS
+        with torch.no_grad():
+            next_actions, next_log_probabilities = self.policy.sample(  # a′, log π_φ(a′ | ·)
+                latent_history=next_latent_history,
+                goal_latents=batch.goal_latents,
+                generator=generator,
+            )
+            next_target_q_values_1, next_target_q_values_2 = self.target_critics(
+                latent_history=next_latent_history,
+                actions=next_actions,
+                goal_latents=batch.goal_latents,
+            )
+            critic_targets = losses.critic_targets(  # y, (B,)
+                rewards=batch.rewards,
+                next_min_target_q_values=torch.minimum(
+                    next_target_q_values_1, next_target_q_values_2
+                ),
+                next_log_probabilities=next_log_probabilities,
+                discount=self.discount,
+                temperature=temperature,
+            )
+        q_values_1, q_values_2 = self.critics(
+            latent_history=batch.latent_history,
+            actions=batch.actions,
+            goal_latents=batch.goal_latents,
+        )
+        critic_loss = losses.critic_loss(  # L_Q
+            q_values_1=q_values_1, q_values_2=q_values_2, targets=critic_targets
+        )
+        self.critic_optimizer.zero_grad(set_to_none=True)
+        critic_loss.backward()
+        self.critic_optimizer.step()
+
+        # UPDATE ACTOR
+        sampled_actions, log_probabilities = self.policy.sample(  # ã, log π_φ(ã | z_t, z_g)
+            latent_history=batch.latent_history,
+            goal_latents=batch.goal_latents,
+            generator=generator,
+        )
+        self.critics.requires_grad_(False)  # gradients flow into ã only
+        sampled_q_values_1, sampled_q_values_2 = self.critics(
+            latent_history=batch.latent_history,
+            actions=sampled_actions,
+            goal_latents=batch.goal_latents,
+        )
+        self.critics.requires_grad_(True)
+        actor_loss = losses.actor_loss(  # L_π
+            log_probabilities=log_probabilities,
+            min_q_values=torch.minimum(sampled_q_values_1, sampled_q_values_2),
+            temperature=temperature,
+        )
+        self.policy_optimizer.zero_grad(set_to_none=True)
+        actor_loss.backward()
+        self.policy_optimizer.step()
+
+        # UPDATE TEMPERATURE
+        temperature_loss = losses.temperature_loss(  # L_α
+            log_temperature=self.log_temperature,
+            log_probabilities=log_probabilities.detach(),
+            target_entropy=self.target_entropy,
+        )
+        if self.learn_temperature:
+            self.temperature_optimizer.zero_grad(set_to_none=True)
+            temperature_loss.backward()
+            self.temperature_optimizer.step()
+
+        # UPDATE TARGETS
+        polyak_update(
+            online=self.critics,
+            target=self.target_critics,
+            target_update_rate=self.target_update_rate,
+        )
+
+        metric_values = torch.stack(  # one device-to-host copy for every metric
+            [
+                critic_loss.detach(),
+                actor_loss.detach(),
+                temperature_loss.detach(),
+                self.temperature,
+                torch.minimum(q_values_1, q_values_2).detach().mean(),
+                critic_targets.mean(),
+                log_probabilities.detach().mean(),
+            ]
+        ).tolist()
+        metric_names = (
+            "critic",
+            "actor",
+            "temperature_loss",
+            "temperature",
+            "mean_q",
+            "mean_critic_target",
+            "mean_log_probability",
+        )
+        update_metrics = dict(zip(metric_names, metric_values, strict=True))
+        update_metrics["policy_entropy"] = -update_metrics["mean_log_probability"]
+        return update_metrics
 
     def state_dict(self) -> dict[str, object]:
         """Networks, target critics, optimizers and α."""
-        raise NotImplementedError
+        state = {
+            "policy": self.policy.state_dict(),
+            "critics": self.critics.state_dict(),
+            "target_critics": self.target_critics.state_dict(),
+            "policy_optimizer": self.policy_optimizer.state_dict(),
+            "critic_optimizer": self.critic_optimizer.state_dict(),
+            "temperature_optimizer": self.temperature_optimizer.state_dict(),
+            "log_temperature": self.log_temperature.detach().clone(),
+        }
+        return state
 
     def load_state_dict(self, state: dict[str, object]) -> None:
         """Restore from `state_dict`.
@@ -141,4 +283,75 @@ class SACAgent(base_agent.Agent):
         Args:
             state: A dict produced by `state_dict`.
         """
-        raise NotImplementedError
+        self.policy.load_state_dict(state["policy"])
+        self.critics.load_state_dict(state["critics"])
+        self.target_critics.load_state_dict(state["target_critics"])
+        self.policy_optimizer.load_state_dict(state["policy_optimizer"])
+        self.critic_optimizer.load_state_dict(state["critic_optimizer"])
+        self.temperature_optimizer.load_state_dict(state["temperature_optimizer"])
+        with torch.no_grad():
+            self.log_temperature.copy_(state["log_temperature"])
+
+
+def build_sac_agent(config: omegaconf.DictConfig, action_dim: int, device: str) -> SACAgent:
+    """Build the SAC agent a `configs/train_sac/` config describes, freshly initialized.
+
+    Args:
+        config: The training config (`world_model`, `policy`, `critic`, `sac`).
+        action_dim: A.
+        device: Where the networks live.
+
+    Returns:
+        The agent.
+    """
+    policy = gaussian_policy.GaussianPolicy(
+        latent_dim=config.world_model.latent_dim,
+        history_size=config.world_model.history_size,
+        action_dim=action_dim,
+        hidden_dim=config.policy.hidden_dim,
+        num_hidden_layers=config.policy.num_hidden_layers,
+        action_scale=config.policy.action_scale,
+        log_std_bounds=tuple(config.policy.log_std_bounds),
+    ).to(device)
+    critics = twin_critic.TwinCritic(
+        latent_dim=config.world_model.latent_dim,
+        history_size=config.world_model.history_size,
+        action_dim=action_dim,
+        hidden_dim=config.critic.hidden_dim,
+        num_hidden_layers=config.critic.num_hidden_layers,
+    ).to(device)
+    agent = SACAgent(
+        policy=policy,
+        critics=critics,
+        target_critics=copy.deepcopy(critics),
+        discount=config.sac.discount,
+        learning_rate=config.sac.learning_rate,
+        target_update_rate=config.sac.target_update_rate,
+        initial_temperature=config.sac.initial_temperature,
+        learn_temperature=config.sac.learn_temperature,
+        target_entropy=config.sac.target_entropy,
+    )
+    return agent
+
+
+def load_trained_agent(
+    run_directory: pathlib.Path, checkpoint_name: str, action_dim: int, device: str
+) -> tuple[SACAgent, omegaconf.DictConfig]:
+    """Rebuild a trained agent from its training run: saved config plus a checkpoint.
+
+    Args:
+        run_directory: The `outputs/train_sac/...` run directory.
+        checkpoint_name: e.g. `checkpoint_final.pt`.
+        action_dim: A.
+        device: Where the networks live.
+
+    Returns:
+        The agent with its networks in eval mode, and the training run's config.
+    """
+    training_config = omegaconf.OmegaConf.load(run_directory / "config.yaml")
+    agent = build_sac_agent(config=training_config, action_dim=action_dim, device=device)
+    checkpoint = torch.load(run_directory / checkpoint_name, map_location=device)
+    agent.load_state_dict(checkpoint["trainer_state"]["agent"])
+    agent.policy.eval()
+    agent.critics.eval()
+    return agent, training_config

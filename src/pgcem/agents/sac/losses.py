@@ -34,7 +34,11 @@ def critic_targets(
     Returns:
         y, the critic target. Shape (B,).
     """
-    raise NotImplementedError
+    with torch.no_grad():
+        targets = rewards + discount * (  # y, (B,)
+            next_min_target_q_values - temperature * next_log_probabilities
+        )
+    return targets
 
 
 def critic_loss(
@@ -54,7 +58,9 @@ def critic_loss(
     Returns:
         L_Q, a scalar.
     """
-    raise NotImplementedError
+    squared_errors = (q_values_1 - targets).square() + (q_values_2 - targets).square()  # (B,)
+    loss = squared_errors.mean()  # L_Q
+    return loss
 
 
 def actor_loss(
@@ -74,7 +80,8 @@ def actor_loss(
     Returns:
         L_π, a scalar.
     """
-    raise NotImplementedError
+    loss = (temperature * log_probabilities - min_q_values).mean()  # L_π
+    return loss
 
 
 def temperature_loss(
@@ -97,4 +104,8 @@ def temperature_loss(
     Returns:
         L_α, a scalar.
     """
-    raise NotImplementedError
+    # DEVIATION: the learnable parameter is log α (α = exp(log α) stays positive); the spec
+    # writes the loss in α, which this evaluates exactly.
+    temperature = log_temperature.exp()  # α
+    loss = -(temperature * (log_probabilities + target_entropy)).mean()  # L_α
+    return loss

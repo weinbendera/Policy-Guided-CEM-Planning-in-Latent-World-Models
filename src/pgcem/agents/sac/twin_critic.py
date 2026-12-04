@@ -8,6 +8,8 @@ from __future__ import annotations
 import torch
 from torch import nn
 
+from pgcem.agents.sac import gaussian_policy
+
 
 class TwinCritic(nn.Module):
     """Two independent goal-conditioned Q-networks Q₁, Q₂.
@@ -29,7 +31,19 @@ class TwinCritic(nn.Module):
         num_hidden_layers: int,
     ) -> None:
         super().__init__()
-        raise NotImplementedError
+        input_dim = (history_size + 1) * latent_dim + action_dim
+        self.q_network_1 = gaussian_policy.mlp(  # Q₁
+            input_dim=input_dim,
+            hidden_dim=hidden_dim,
+            num_hidden_layers=num_hidden_layers,
+            output_dim=1,
+        )
+        self.q_network_2 = gaussian_policy.mlp(  # Q₂
+            input_dim=input_dim,
+            hidden_dim=hidden_dim,
+            num_hidden_layers=num_hidden_layers,
+            output_dim=1,
+        )
 
     def forward(
         self,
@@ -47,4 +61,7 @@ class TwinCritic(nn.Module):
         Returns:
             Q₁ and Q₂ at (z_{t−h+1:t}, a_t, z_g), each of shape (B,).
         """
-        raise NotImplementedError
+        inputs = torch.cat([latent_history.flatten(start_dim=1), goal_latents, actions], dim=-1)
+        q_values_1 = self.q_network_1(inputs).squeeze(-1)  # Q₁, (B,)
+        q_values_2 = self.q_network_2(inputs).squeeze(-1)  # Q₂, (B,)
+        return q_values_1, q_values_2

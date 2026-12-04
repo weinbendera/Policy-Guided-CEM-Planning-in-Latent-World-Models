@@ -31,7 +31,10 @@ class Transitions:
     @property
     def next_latent_history(self) -> torch.Tensor:
         """z_{t−h+2:t+1}, the next state's history. Shape (B, h, D)."""
-        raise NotImplementedError
+        next_latent_history = torch.cat(
+            [self.latent_history[:, 1:], self.next_latents.unsqueeze(1)], dim=1
+        )  # z_{t−h+2:t+1}, (B, h, D)
+        return next_latent_history
 
 
 class ReplayBuffer:
@@ -48,11 +51,20 @@ class ReplayBuffer:
     def __init__(
         self, capacity: int, latent_dim: int, history_size: int, action_dim: int, device: str
     ) -> None:
-        raise NotImplementedError
+        self.capacity = capacity
+        self._storage = Transitions(
+            latent_history=torch.empty(capacity, history_size, latent_dim, device=device),
+            actions=torch.empty(capacity, action_dim, device=device),
+            rewards=torch.empty(capacity, device=device),
+            next_latents=torch.empty(capacity, latent_dim, device=device),
+            goal_latents=torch.empty(capacity, latent_dim, device=device),
+        )
+        self._next_index = 0  # where the next transition is written
+        self._size = 0
 
     def __len__(self) -> int:
         """Number of transitions currently stored."""
-        raise NotImplementedError
+        return self._size
 
     def add(self, transitions: Transitions) -> None:
         """Append a batch of transitions, overwriting the oldest when full.
@@ -60,7 +72,14 @@ class ReplayBuffer:
         Args:
             transitions: The batch to store.
         """
-        raise NotImplementedError
+        num_transitions = transitions.rewards.shape[0]
+        indices = (self._next_index + torch.arange(num_transitions)) % self.capacity
+        for field in dataclasses.fields(Transitions):
+            getattr(self._storage, field.name)[indices.to(self._storage.rewards.device)] = getattr(
+                transitions, field.name
+            )
+        self._next_index = (self._next_index + num_transitions) % self.capacity
+        self._size = min(self._size + num_transitions, self.capacity)
 
     def sample(self, batch_size: int, generator: torch.Generator) -> Transitions:
         """Sample a minibatch uniformly with replacement.
@@ -72,4 +91,13 @@ class ReplayBuffer:
         Returns:
             The minibatch.
         """
-        raise NotImplementedError
+        indices = torch.randint(
+            self._size, (batch_size,), generator=generator, device=generator.device
+        ).to(self._storage.rewards.device)
+        minibatch = Transitions(
+            **{
+                field.name: getattr(self._storage, field.name)[indices]
+                for field in dataclasses.fields(Transitions)
+            }
+        )
+        return minibatch

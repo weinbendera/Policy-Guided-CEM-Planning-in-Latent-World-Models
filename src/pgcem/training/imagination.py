@@ -5,9 +5,11 @@ from __future__ import annotations
 import torch
 from stable_worldmodel.wm import lewm
 
+from pgcem import world_model as world_model_lib
 from pgcem.agents.base import agent as base_agent
 from pgcem.environments.base import decision_state as base_decision_state
 from pgcem.training import replay_buffer
+from pgcem.training import rewards as rewards_lib
 
 
 def imagine_transitions(
@@ -32,6 +34,43 @@ def imagine_transitions(
         generator: Source of the agent's noise.
 
     Returns:
-        B × num_steps transitions, flattened for the replay buffer.
+        B × num_steps transitions, flattened for the replay buffer, step-major (all starts' first
+        block, then all second blocks, ...).
     """
-    raise NotImplementedError
+    latent_history = decision_states.latent_history  # z_{t−h+1:t}, (B, h, D)
+    action_history = decision_states.action_history  # a_{t−h+1:t−1}, (B, h − 1, A)
+    goal_latents = decision_states.goal_latents  # z_g, (B, D)
+    steps = []
+    with torch.no_grad():
+        for _ in range(num_steps):
+            # IMAGINE
+            actions = agent.sample_actions(  # a_t ~ π_φ (Eq. 4), (B, A)
+                latent_history=latent_history, goal_latents=goal_latents, generator=generator
+            )
+            next_latents = world_model_lib.predict_next_latents(  # ẑ_{t+1}, (B, D)
+                world_model=world_model,
+                latent_history=latent_history,
+                action_history=torch.cat([action_history, actions.unsqueeze(1)], dim=1),
+            )
+            rewards = rewards_lib.latent_progress_rewards(  # r_t (Eq. 3), (B,)
+                latents=latent_history[:, -1], next_latents=next_latents, goal_latents=goal_latents
+            )
+            steps.append(
+                replay_buffer.Transitions(
+                    latent_history=latent_history,
+                    actions=actions,
+                    rewards=rewards,
+                    next_latents=next_latents,
+                    goal_latents=goal_latents,
+                )
+            )
+            latent_history = torch.cat([latent_history[:, 1:], next_latents.unsqueeze(1)], dim=1)
+            action_history = torch.cat([action_history[:, 1:], actions.unsqueeze(1)], dim=1)
+    transitions = replay_buffer.Transitions(
+        latent_history=torch.cat([step.latent_history for step in steps]),
+        actions=torch.cat([step.actions for step in steps]),
+        rewards=torch.cat([step.rewards for step in steps]),
+        next_latents=torch.cat([step.next_latents for step in steps]),
+        goal_latents=torch.cat([step.goal_latents for step in steps]),
+    )
+    return transitions

@@ -5,7 +5,7 @@
 
 hydra:
   run:
-    dir: outputs/train_sac/${hydra:job.config_name}/${now:%Y-%m-%d_%H-%M-%S}
+    dir: outputs/train_sac/${hydra:job.config_name}/${now:%Y-%m-%d_%H-%M-%S}_${oc.env:SLURM_JOB_ID,local}  # job id: parallel jobs never share a directory
   job:
     chdir: false
 
@@ -33,6 +33,11 @@ dataset:
   min_goal_offset_steps: 5  # Δ ~ U[5, 75] env steps: covers the eval offsets 25, 50, 75
   max_goal_offset_steps: 75
 
+frame_latents:  # z of every dataset frame, encoded once (random frame reads cost ~0.1 s each)
+  cache_dir: null  # null = $STABLEWM_HOME/latents
+  encode_batch_size: 500  # frames per encoder pass; a multiple of the file's 100-frame chunks
+  num_workers: 6  # DataLoader workers decompressing chunks
+
 imagination:
   num_start_states: ???  # start states encoded per iteration; size with a short run (step 3)
   rollout_length: 10  # T_I blocks per imagined episode = the 50-step eval budget; no termination
@@ -40,7 +45,7 @@ imagination:
 policy:
   hidden_dim: 256  # SAC Table 1
   num_hidden_layers: 2  # SAC Table 1
-  action_scale: ???  # c = max |z-scored action| in the dataset; measure it (roadmap step 1)
+  action_scale: 9.836  # c = max |z-scored action| in the dataset, measured: 9.835983 (roadmap step 1)
   log_std_bounds: [-5.0, 2.0]  # our choice; not in the spec, marked DEVIATION in code
 
 critic:
@@ -66,3 +71,10 @@ training:
     every: 50  # our choice; 0 turns validation off
     num_episodes: 20  # our choice: real episodes from the validation split, acting alone
     save_best: true  # keep checkpoint_best.pt by validation success rate
+    goal_offset_steps: 25  # upstream protocol, as the 25-step eval configs
+    eval_budget: 50  # env steps per episode, upstream
+    planning:  # the agent alone acts at every block, as pusht_sac_only.yaml
+      horizon: 1
+      receding_horizon: 1
+      action_block: 5
+      warm_start: false
