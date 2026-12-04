@@ -184,3 +184,23 @@ distance over its 10 trained blocks (296 → 260) and drifts back beyond them (3
 both, min(Q₁, Q₂) at the start underestimates the 100-block discounted return by ≈ 100
 (clipped double-Q bias compounding over γ = 0.99's horizon of ~100 blocks) but ranks starts
 like it (correlation 0.97 and 0.77), and only the ranking enters CEM's selection by J.
+
+Evaluation of both final agents (test split, 5 seeds × 50 episodes, N = 300, N_π = 15;
+`notebooks/results.ipynb`). Success rate at 25 / 50 / 75-step goals:
+
+| Method | c = max (9.836) | c = q99 (3.011) |
+|---|---|---|
+| LeWM + CEM (no agent) | 0.876 / 0.444 / 0.188 | same |
+| LeWM + SAC | 0.020 / 0.004 / 0.000 | 0.108 / 0.028 / 0.012 |
+| Proposals only | 0.504 / 0.160 / 0.088 | 0.812 / 0.400 / 0.232 |
+| Critic only | 0.152 / 0.048 / 0.008 | 0.240 / 0.116 / 0.060 |
+| SAC-guided CEM | 0.088 / 0.036 / 0.012 | 0.224 / 0.136 / 0.072 |
+
+The q99 agent beats c = max in every method at every goal distance. No agent-based method beats
+the baseline (paired t-test over seeds, p ≤ 0.02 for every one below it), except q99 proposals
+only at 75-step goals, which is above it but not significantly (0.232 vs 0.188, p = 0.13).
+Scoring by J (critic only, guided) costs far more than proposing does (proposals only), with
+both agents. This raises a second question: whether J's terminal term γ^H min(Q₁, Q₂) should
+be weighted or normalized against the reward sum. In training, mean |Q| is ≈ 50 (c = max) to
+≈ 200 (q99), biased by ≈ 100, while the imagined reward is ≈ 9 per block. That would be a method
+change, and it is not yet specified.

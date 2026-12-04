@@ -217,6 +217,25 @@ def _style_axes(axes: figure.Axes) -> None:
     axes.xaxis.label.set_color(_TEXT_COLOR)
 
 
+def _legend_above(fig: figure.Figure, axes: figure.Axes, max_columns: int) -> None:
+    """Put the axes' legend above the plot area, where it cannot cover data.
+
+    Args:
+        fig: The figure, laid out with `layout="constrained"`, which makes room for it.
+        axes: The axes whose labelled artists the legend lists.
+        max_columns: Most legend entries per row.
+    """
+    handles, labels = axes.get_legend_handles_labels()
+    fig.legend(
+        handles,
+        labels,
+        loc="outside upper center",
+        ncols=min(len(labels), max_columns),
+        frameon=False,
+        fontsize=8,
+    )
+
+
 def plot_success_rates(table: pd.DataFrame, agent: str) -> figure.Figure:
     """Bar chart of success rate per method with 95% CI error bars, grouped by goal offset.
 
@@ -270,13 +289,7 @@ def plot_success_rates(table: pd.DataFrame, agent: str) -> figure.Figure:
     axes.set_ylabel("Success rate (%)")
     axes.set_ylim(0, 110)
     _style_axes(axes)
-    axes.legend(
-        frameon=False,
-        ncols=len(methods),
-        loc="upper center",
-        bbox_to_anchor=(0.5, 1.15),
-        fontsize=8,
-    )
+    _legend_above(fig=fig, axes=axes, max_columns=len(methods))
     return fig
 
 
@@ -335,7 +348,7 @@ def plot_success_vs_compute(runs: list[RunResult], agent: str) -> figure.Figure:
     axes.set_xlabel("Imagined rollouts per decision, N × I (log scale)")
     axes.set_ylabel("Success rate (%)")
     _style_axes(axes)
-    axes.legend(frameon=False, fontsize=8)
+    _legend_above(fig=fig, axes=axes, max_columns=3)
     return fig
 
 
@@ -399,7 +412,7 @@ def plot_success_vs_policy_samples(runs: list[RunResult], agent: str) -> figure.
     axes.set_xlabel("Policy-proposed candidates N_π (of N = 300)")
     axes.set_ylabel("Success rate (%)")
     _style_axes(axes)
-    axes.legend(frameon=False, fontsize=8)
+    _legend_above(fig=fig, axes=axes, max_columns=3)
     return fig
 
 
@@ -436,7 +449,7 @@ def plot_success_vs_goal_distance(table: pd.DataFrame, agent: str) -> figure.Fig
     axes.set_ylabel("Success rate (%)")
     axes.set_ylim(0, 105)
     _style_axes(axes)
-    axes.legend(frameon=False, fontsize=8)
+    _legend_above(fig=fig, axes=axes, max_columns=3)
     return fig
 
 
