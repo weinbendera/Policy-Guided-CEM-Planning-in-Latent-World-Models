@@ -142,8 +142,8 @@ class HistoryWorldModelPolicy(swm.policy.WorldModelPolicy):
             for key in self.history_keys:
                 self._frames[env_index][key].append(np.array(info_dict[key][env_index, -1]))
 
-        num_replanning = sum(len(buffer) == 0 for buffer in self._action_buffer)
-        if num_replanning > 0:
+        is_buffer_empty = [len(buffer) == 0 for buffer in self._action_buffer]
+        if any(is_buffer_empty):
             info_dict = dict(info_dict)
             for key in self.history_keys:
                 info_dict[f"{key}_history"] = np.stack(
@@ -155,8 +155,14 @@ class HistoryWorldModelPolicy(swm.policy.WorldModelPolicy):
 
         start_time = time.time()
         actions = super().get_action(info_dict, **kwargs)
-        if num_replanning > 0:
-            self.decision_seconds.append((time.time() - start_time) / num_replanning)
+        # Environments that planned: their buffer was empty and has been refilled. Finished
+        # episodes keep an empty buffer and are not planned for.
+        num_planned = sum(
+            was_empty and len(buffer) > 0
+            for was_empty, buffer in zip(is_buffer_empty, self._action_buffer, strict=True)
+        )
+        if num_planned > 0:
+            self.decision_seconds.append((time.time() - start_time) / num_planned)
 
         normalized_actions = (
             self.process["action"].transform(actions.reshape(num_envs, -1)).astype(np.float32)

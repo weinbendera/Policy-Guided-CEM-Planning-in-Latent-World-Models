@@ -125,9 +125,10 @@ class GaussianPolicy(nn.Module):
         )
         pre_tanh_actions = policy_mean + policy_std * noise  # u_t, (B, A)
         actions = self.action_scale * torch.tanh(pre_tanh_actions)  # a_t, (B, A)
-        gaussian_log_probabilities = torch.distributions.Normal(policy_mean, policy_std).log_prob(
-            pre_tanh_actions
-        )  # log N(u; μ_φ, σ_φ²) per dimension, (B, A)
+        # log N(u; μ_φ, σ_φ²) per dimension, with (u − μ_φ) / σ_φ = ε; (B, A)
+        gaussian_log_probabilities = (
+            -0.5 * noise.square() - policy_std.log() - 0.5 * math.log(2.0 * math.pi)
+        )
         # log(1 − tanh²(u)) = 2 (log 2 − u − softplus(−2u)), exact and stable for large |u|.
         log_tanh_derivatives = 2.0 * (
             math.log(2.0) - pre_tanh_actions - F.softplus(-2.0 * pre_tanh_actions)
