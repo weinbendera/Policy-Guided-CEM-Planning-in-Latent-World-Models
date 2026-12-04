@@ -38,6 +38,12 @@ lewm/                 Code from the LeWM paper's repository, unmodified (MIT)
 docs/
   algorithms.md       The method: numbered equations, pseudocode, open questions
   notation.md         Every symbol, what it means and its name in code
+  roadmap.md          Implementation order for the stubs, with a check per step
+src/pgcem/            Our library code: SAC agent, guided planner, plotting helpers
+scripts/              Entry points, one per kind of job (train_sac.py, eval_planner.py)
+configs/              One complete config per experiment: configs/<script>/<experiment>.yaml
+notebooks/            Analysis of finished runs (committed without outputs)
+figures/              Figures for the report, saved from code
 AGENTS.md             Instructions for coding agents (Claude Code, Codex, Cursor, ...)
 .agents/              Agent tooling (skills, rules, ontology); the only committed copy
 slurm/gpu.sbatch      Runs any entry point on one ROSIE GPU
@@ -45,13 +51,14 @@ pyproject.toml        Dependencies, with the reason for each version pin; ruff c
 uv.lock               Exact locked versions (commit it)
 ```
 
-Our own code (SAC training and the guided planner) will live next to `lewm/`, not
-inside it, so `lewm/` stays a clean copy of upstream. Experiments follow one pattern:
+Our own code lives in `src/pgcem/`, not in `lewm/`, so `lewm/` stays a clean copy of
+upstream. Experiments follow one pattern:
 
 ```
 scripts/<script>.py                         Entry point, e.g. train_sac.py
 configs/<script>/<experiment>.yaml          One complete config per experiment
 outputs/<script>/<experiment>/<timestamp>/  One directory per run (gitignored)
+notebooks/<topic>.ipynb                     Reads runs from outputs/ and plots them
 ```
 
 On ROSIE, set your Slurm account once in `~/.bashrc` (`export SBATCH_ACCOUNT=<account>` and
@@ -88,6 +95,17 @@ bash .agents/scripts/link-agent-tools.sh
 On Windows, turn on Developer Mode first (Settings → System → For developers) and run
 it from Git Bash: creating symlinks needs Developer Mode, and the script stops with a
 message without it. Linux and macOS need nothing extra.
+
+**Notebooks.** Notebooks are committed without their outputs, so diffs stay small and
+teammates don't conflict over charts. Turn on the Git filter that strips them, once
+per clone (your own copy keeps its outputs):
+
+```bash
+uv run nbstripout --install
+```
+
+Open notebooks with the project's `.venv` as the kernel. Save any figure the report
+needs to `figures/` from code, so it can be regenerated.
 
 `eval.py` needs an NVIDIA GPU, so run evaluation and training on ROSIE. Install
 uv there once with `curl -LsSf https://astral.sh/uv/install.sh | sh`.

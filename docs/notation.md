@@ -24,7 +24,10 @@ use for something else, give the new quantity a different symbol here and note i
 
 | Symbol | Meaning | Code name | Shape |
 |---|---|---|---|
-| o_t | Observation (pixels) | `observations` | (B, 3, 224, 224) |
+| o_t | Observation (pixels) | `pixels` | (B, h, 3, 224, 224) |
+| o_g | Goal image | `goal_pixels` | (B, 1, 3, 224, 224) |
+| Δ | Hindsight goal offset in env steps, U[5, 75] in training | `goal_offset_steps` | 5–75 |
+| T_I | Imagined episode length, in action blocks | `rollout_length` | 10 |
 | z_t | Encoded latent state | `latents` | (B, D) |
 | z_g | Goal latent | `goal_latents` | (B, D) |
 | ẑ_{t+k} | Latent predicted by the world model k blocks ahead | `predicted_latents` | (B, N, H, D) |
@@ -49,6 +52,7 @@ use for something else, give the new quantity a different symbol here and note i
 | γ | Discount per action block | `discount` | |
 | π_φ | Goal-conditioned policy with parameters φ | `policy` | |
 | μ_φ, σ_φ | Mean and std of the policy's pre-tanh Gaussian | `policy_mean`, `policy_std` | (B, A) |
+| c | Action scale: a = c · tanh(u), Eq. 4; the largest \|z-scored action\| in the dataset | `action_scale` | measured |
 | ε | Standard normal noise for reparameterized sampling | `noise` | (B, A) |
 | Q₁, Q₂ | Twin critics with parameters θ₁, θ₂ | `critics` | |
 | Q̄₁, Q̄₂ | Target critics with parameters θ̄₁, θ̄₂ | `target_critics` | |
