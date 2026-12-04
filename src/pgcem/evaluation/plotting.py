@@ -13,7 +13,7 @@ import pathlib
 import numpy as np
 import omegaconf
 import pandas as pd
-from matplotlib import figure
+from matplotlib import figure, ticker
 
 from pgcem.evaluation import statistics
 
@@ -240,7 +240,7 @@ def plot_success_rates(table: pd.DataFrame, agent: str) -> figure.Figure:
         )
         means = [100 * rows.mean_success_rate.get(goal, np.nan) for goal in goal_offsets]  # percent
         errors = [100 * rows.ci95_half_width.get(goal, np.nan) for goal in goal_offsets]
-        bars = axes.bar(
+        axes.bar(
             positions,
             means,
             width=bar_width - 0.02,
@@ -252,7 +252,19 @@ def plot_success_rates(table: pd.DataFrame, agent: str) -> figure.Figure:
         axes.errorbar(
             positions, means, yerr=errors, fmt="none", ecolor=_TEXT_COLOR, capsize=2, linewidth=1
         )
-        axes.bar_label(bars, fmt="%.0f", padding=2, fontsize=7, color=_TEXT_COLOR)
+        # Label each bar above its error bar, so the number never sits on the cap.
+        for position, mean, error in zip(positions, means, errors, strict=True):
+            if np.isnan(mean):
+                continue
+            axes.text(
+                position,
+                mean + np.nan_to_num(error) + 1.5,
+                f"{mean:.0f}",
+                ha="center",
+                va="bottom",
+                fontsize=7,
+                color=_TEXT_COLOR,
+            )
     axes.set_xticks(np.arange(len(goal_offsets)), [f"{goal} steps" for goal in goal_offsets])
     axes.set_xlabel("Goal offset (environment steps)")
     axes.set_ylabel("Success rate (%)")
@@ -316,6 +328,10 @@ def plot_success_vs_compute(runs: list[RunResult], agent: str) -> figure.Figure:
             capsize=2,
         )
     axes.set_xscale("log")
+    # Tick only the budgets that were run, so each tick sits under a point.
+    budgets = sorted(set(frame.num_samples * frame.num_iterations))  # N × I values
+    axes.set_xticks(budgets, labels=[f"{budget:,}" for budget in budgets])
+    axes.xaxis.set_minor_locator(ticker.NullLocator())
     axes.set_xlabel("Imagined rollouts per decision, N × I (log scale)")
     axes.set_ylabel("Success rate (%)")
     _style_axes(axes)
@@ -378,6 +394,8 @@ def plot_success_vs_policy_samples(runs: list[RunResult], agent: str) -> figure.
             linestyle="--",
             label=f"{METHOD_LABELS['baseline']} (N_π = 0)",
         )
+    proposal_counts = sorted(set(frame.num_policy_samples) - {0})  # N_π values
+    axes.set_xticks(proposal_counts)
     axes.set_xlabel("Policy-proposed candidates N_π (of N = 300)")
     axes.set_ylabel("Success rate (%)")
     _style_axes(axes)
