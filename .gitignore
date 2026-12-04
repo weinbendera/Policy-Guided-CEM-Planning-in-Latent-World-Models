@@ -218,3 +218,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Hydra run directories (created by lewm/eval.py)
+outputs/
+multirun/
