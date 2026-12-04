@@ -43,11 +43,59 @@ class PushTState(base_state.State):
         Returns:
             The state.
         """
-        raise NotImplementedError
+        array = np.asarray(array, dtype=np.float64).reshape(-1, STATE_DIM)
+        state = cls(
+            agent_positions=array[:, 0:2],
+            block_positions=array[:, 2:4],
+            block_angles=array[:, 4],
+            agent_velocities=array[:, 5:7],
+        )
+        return state
 
     def to_array(self) -> np.ndarray:
         """Flat states in the env's layout. Shape (B, 7)."""
-        raise NotImplementedError
+        array = np.concatenate(
+            [
+                self.agent_positions,
+                self.block_positions,
+                self.block_angles[:, None],
+                self.agent_velocities,
+            ],
+            axis=1,
+        )
+        return array
+
+    def position_errors(self, goal: PushTState) -> np.ndarray:
+        """‖(agent, block positions) − goal's‖, the quantity `PushT.eval_state` thresholds.
+
+        Args:
+            goal: Goal states.
+
+        Returns:
+            Position errors. Shape (B,).
+        """
+        position_differences = np.concatenate(
+            [
+                self.agent_positions - goal.agent_positions,
+                self.block_positions - goal.block_positions,
+            ],
+            axis=1,
+        )
+        errors = np.linalg.norm(position_differences, axis=1)
+        return errors
+
+    def angle_errors(self, goal: PushTState) -> np.ndarray:
+        """Wrapped block-angle difference to the goal, in radians, as `PushT.eval_state`.
+
+        Args:
+            goal: Goal states.
+
+        Returns:
+            Angle errors in [0, π]. Shape (B,).
+        """
+        angle_differences = np.abs(goal.block_angles - self.block_angles)
+        errors = np.minimum(angle_differences, 2 * np.pi - angle_differences)
+        return errors
 
     def is_success(self, goal: base_state.State) -> np.ndarray:
         """The env's own test (`PushT.eval_state`), vectorized.
@@ -61,4 +109,7 @@ class PushTState(base_state.State):
         Returns:
             Success flags. Shape (B,), bool.
         """
-        raise NotImplementedError
+        is_success = (self.position_errors(goal) < POSITION_TOLERANCE) & (
+            self.angle_errors(goal) < ANGLE_TOLERANCE
+        )
+        return is_success

@@ -31,7 +31,10 @@ class PushTObservation(base_obs.Observation):
 
     @classmethod
     def from_info(cls, info: dict[str, Any]) -> PushTObservation:
-        """Build from `WorldModelPolicy`'s info dict (keys `pixels`, `goal`, `proprio`).
+        """Build from the planning policy's info dict (`pixels_history`, `goal`, `proprio_history`).
+
+        `planning.policy.HistoryWorldModelPolicy` adds the `_history` keys: the last h frames,
+        one block apart, as LeWM's predictor sees them.
 
         Args:
             info: The batched info dict, already transformed and normalized by the policy.
@@ -39,4 +42,9 @@ class PushTObservation(base_obs.Observation):
         Returns:
             The observation.
         """
-        raise NotImplementedError
+        observation = cls(
+            pixels=info["pixels_history"],
+            goal_pixels=info["goal"],
+            proprio=info["proprio_history"],
+        )
+        return observation

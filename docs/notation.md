@@ -52,7 +52,7 @@ use for something else, give the new quantity a different symbol here and note i
 | γ | Discount per action block | `discount` | |
 | π_φ | Goal-conditioned policy with parameters φ | `policy` | |
 | μ_φ, σ_φ | Mean and std of the policy's pre-tanh Gaussian | `policy_mean`, `policy_std` | (B, A) |
-| c | Action scale: a = c · tanh(u), Eq. 4; the largest \|z-scored action\| in the dataset | `action_scale` | measured |
+| c | Action scale: a = c · tanh(u), Eq. 4; the largest \|z-scored action\| in the dataset | `action_scale` | 9.836 |
 | ε | Standard normal noise for reparameterized sampling | `noise` | (B, A) |
 | Q₁, Q₂ | Twin critics with parameters θ₁, θ₂ | `critics` | |
 | Q̄₁, Q̄₂ | Target critics with parameters θ̄₁, θ̄₂ | `target_critics` | |

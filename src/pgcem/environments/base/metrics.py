@@ -39,11 +39,11 @@ class EpisodeMetrics(abc.ABC):
         """
 
     @property
+    @abc.abstractmethod
     def selection_metric(self) -> str:
         """The metric that picks the best checkpoint during validation."""
-        raise NotImplementedError
 
     @property
+    @abc.abstractmethod
     def is_higher_better(self) -> bool:
         """Whether a larger `selection_metric` is better."""
-        raise NotImplementedError

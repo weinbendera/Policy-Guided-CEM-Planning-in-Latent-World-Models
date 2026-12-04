@@ -12,6 +12,8 @@ from pgcem.environments.base import env as base_env
 from pgcem.environments.base import obs as base_obs
 from pgcem.environments.pusht import decision_state as decision_state_lib
 from pgcem.environments.pusht import metrics as pusht_metrics
+from pgcem.environments.pusht import obs as pusht_obs
+from pgcem.environments.pusht import state as pusht_state
 
 
 class PushTEnvironment(base_env.Environment):
@@ -23,12 +25,12 @@ class PushTEnvironment(base_env.Environment):
     @property
     def gym_id(self) -> str:
         """`swm/PushT-v1`."""
-        raise NotImplementedError
+        return "swm/PushT-v1"
 
     @property
     def primitive_action_dim(self) -> int:
         """2: the agent's target position."""
-        raise NotImplementedError
+        return 2
 
     def make_world(
         self, num_envs: int, max_episode_steps: int, image_size: int, seed: int
@@ -39,21 +41,47 @@ class PushTEnvironment(base_env.Environment):
             num_envs: Parallel environments.
             max_episode_steps: Step limit; upstream uses 2 × eval_budget.
             image_size: 224.
-            seed: Environment seed.
+            seed: Environment seed. Unused, as upstream: every episode is reset to a dataset
+                state, and Push-T's dynamics and rendering are deterministic.
 
         Returns:
             The world, without a policy set.
         """
-        raise NotImplementedError
+        world = swm.World(
+            env_name=self.gym_id,
+            num_envs=num_envs,
+            max_episode_steps=max_episode_steps,
+            image_shape=(image_size, image_size),
+        )
+        return world
+
+    @property
+    def state_class(self) -> type[pusht_state.PushTState]:
+        """`PushTState`."""
+        return pusht_state.PushTState
+
+    @property
+    def observation_class(self) -> type[pusht_obs.PushTObservation]:
+        """`PushTObservation`."""
+        return pusht_obs.PushTObservation
+
+    @property
+    def history_keys(self) -> tuple[str, ...]:
+        """`pixels` and `proprio`."""
+        return ("pixels", "proprio")
 
     @property
     def metrics(self) -> pusht_metrics.PushTEpisodeMetrics:
         """`PushTEpisodeMetrics`."""
-        raise NotImplementedError
+        return pusht_metrics.PushTEpisodeMetrics()
 
     def evaluation_callables(self) -> list[dict[str, Any]]:
         """Upstream's resets: `_set_state` from `state`, `_set_goal_state` from `goal_state`."""
-        raise NotImplementedError
+        callables = [
+            {"method": "_set_state", "args": {"state": {"value": "state"}}},
+            {"method": "_set_goal_state", "args": {"goal_state": {"value": "goal_state"}}},
+        ]
+        return callables
 
     def decision_state(
         self,
@@ -71,4 +99,8 @@ class PushTEnvironment(base_env.Environment):
         Returns:
             The decision state.
         """
-        raise NotImplementedError
+        assert isinstance(observation, pusht_obs.PushTObservation)
+        decision_state = decision_state_lib.PushTDecisionState.from_observation(
+            world_model=world_model, observation=observation, action_history=action_history
+        )
+        return decision_state

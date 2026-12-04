@@ -27,7 +27,19 @@ def sample_gaussian_candidates(
     Returns:
         Candidate plans, the first equal to μ. Shape (B, num_samples, H, A).
     """
-    raise NotImplementedError
+    batch_size, horizon, action_dim = action_mean.shape  # B, H, A
+    noise = torch.randn(  # ε, (B, num_samples, H, A); same call as CEMSolver, same stream
+        batch_size,
+        num_samples,
+        horizon,
+        action_dim,
+        generator=generator,
+        device=action_mean.device,
+        dtype=action_mean.dtype,
+    )
+    candidates = noise * action_std.unsqueeze(1) + action_mean.unsqueeze(1)  # a⁽ⁿ⁾
+    candidates[:, 0] = action_mean
+    return candidates
 
 
 def select_elites(
@@ -47,7 +59,10 @@ def select_elites(
     Returns:
         The elites. Shape (B, K, H, A).
     """
-    raise NotImplementedError
+    _, elite_indices = torch.topk(scores, k=num_elites, dim=1, largest=maximize)  # (B, K)
+    batch_indices = torch.arange(candidates.shape[0], device=candidates.device)
+    elites = candidates[batch_indices.unsqueeze(1).expand(-1, num_elites), elite_indices]
+    return elites
 
 
 def refit_action_distribution(elites: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -63,4 +78,6 @@ def refit_action_distribution(elites: torch.Tensor) -> tuple[torch.Tensor, torch
     Returns:
         μ and σ, each of shape (B, H, A).
     """
-    raise NotImplementedError
+    action_mean = elites.mean(dim=1)  # μ, (B, H, A)
+    action_std = elites.std(dim=1)  # σ, (B, H, A)
+    return action_mean, action_std

@@ -77,6 +77,13 @@ goal, on the newest latent). d is Eq. 1's distance, so a plan's rewards telescop
 
 Two changes to Section 1, usable separately (the ablations) or together.
 
+**World-model context.** Every CEM method predicts as upstream's planner does: the predictor
+starts from the newest latent z_t alone (its context grows to h during the rollout), so all
+methods see the same predicted latents for the same plan. The agent itself always sees the
+latent history z_{t−h+1:t}; during evaluation each environment's last frames and executed action
+blocks are tracked, and before the episode's start the first frame is repeated with zero
+(z-scored mean) action blocks, the same padding as training windows near an episode's start.
+
 **Policy proposals.** N_π of the N candidates come from rolling π_φ through the world model from
 z_t (Eq. 4 at each block); the other N − N_π are Gaussian as in Section 1. They are drawn once per
 planning call and kept in every iteration (TD-MPC2 does the same). N_π = 15 of N = 300 by default
@@ -105,7 +112,7 @@ Both changes go in stable-worldmodel's `CEMSolver.solve` (sampling) and the mode
 | Method | Candidates | Score |
 |---|---|---|
 | LeWM + CEM (baseline) | Gaussian | Eq. 1 |
-| LeWM + SAC | none: act with π_φ directly | none |
+| LeWM + SAC | none: act with π_φ's mean c · tanh(μ_φ) at every block (closed loop) | none |
 | Proposals only | Gaussian + policy | Eq. 1 |
 | Critic only | Gaussian | Eq. 10 |
 | SAC-guided CEM | Gaussian + policy | Eq. 10 |
@@ -125,6 +132,9 @@ the time at 25, so longer goals are where value beyond the horizon can show. Als
 against goal distance and against compute per decision (N × I rollouts). The episode protocol
 is otherwise upstream's; see the README.
 
+The compute study varies N ∈ {75, 150, 300} with K = 30 and I = 30 for every CEM method, and
+N_π ∈ {15, 30, 75} for the methods with proposals, at the 25-step goals.
+
 ## Decisions
 
 Decided 2026-12-03 from the sources: LeWM = Maes et al. (2026), arXiv 2603.19312 v3; TD-MPC2 =
@@ -134,7 +144,7 @@ Hansen et al. (2024), paper and official code.
 |---|---|---|
 | d in Eq. 3 | Squared L2 | LeWM's planning cost is squared L2 on the last latent (LeWM §3.2, Eq. 4); rewards then telescope to the baseline cost |
 | State for SAC | Latent history, h = 3 | LeWM's predictor uses h = 3 on Push-T (LeWM App. D); one frame shows no velocity |
-| Action scale c | Largest \|z-scored action\| in the dataset | Not in the paper; z-scoring is in `lewm/eval.py`. Measured in roadmap step 1 |
+| Action scale c | Largest \|z-scored action\| in the dataset: 9.836 | Not in the paper; z-scoring is in `lewm/eval.py`. Measured in roadmap step 1 (99th percentile 3.0) |
 | a_{t+H} in Eq. 10 | A policy sample | TD-MPC2's value estimate does the same (code, `_estimate_value`) |
 | Proposals per call | Drawn once, kept every iteration | TD-MPC2 (code, `_plan`) |
 | N_π | 15 of 300, swept | TD-MPC2 uses 24 of 512 (config `num_pi_trajs`) |
@@ -144,6 +154,9 @@ Hansen et al. (2024), paper and official code.
 | Evaluation distance | 25, 50 and 75 steps | LeWM + CEM is at 96.0 ± 2.83% at 25 (LeWM Table 5) |
 | Held-out episodes | Split by episode, fixed seed: 90% train, 5% validation, 5% test | Upstream evaluates on episodes LeWM trained on; our claim is about goals the agent never trained on. Upstream's protocol is kept once, to check the baseline against LeWM's 96% |
 | Significance test | Paired t-test by seed | LeWM runs none; our seeds share episodes across methods |
+| World-model context in guided planning | The newest latent only, as upstream's planner; the agent sees the tracked h-latent history | User, 2026-12-03: every CEM method then predicts exactly as the baseline does, so the ablations differ only in proposals and scoring |
+| LeWM + SAC alone | Closed loop: c · tanh(μ_φ) at every block | User, 2026-12-03: "act with π_φ directly" |
+| Compute sweep | N ∈ {75, 150, 300} (K = 30, I = 30); N_π ∈ {15, 30, 75} | Our choice, 2026-12-03: N_π as the roadmap; N halves twice from upstream's 300 while K stays below N |
 
 ## Open questions
 

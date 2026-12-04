@@ -10,6 +10,7 @@ import dataclasses
 import torch
 from stable_worldmodel.wm import lewm
 
+from pgcem import world_model as world_model_lib
 from pgcem.environments.base import decision_state as base_decision_state
 from pgcem.environments.pusht import obs
 
@@ -35,7 +36,13 @@ class PushTDecisionState(base_decision_state.DecisionState):
         Returns:
             The decision state.
         """
-        raise NotImplementedError
+        decision_state = cls.from_dataset_rows(
+            world_model=world_model,
+            pixels=observation.pixels,
+            actions=action_history,
+            goal_pixels=observation.goal_pixels,
+        )
+        return decision_state
 
     @classmethod
     def from_dataset_rows(
@@ -56,4 +63,15 @@ class PushTDecisionState(base_decision_state.DecisionState):
         Returns:
             The decision states.
         """
-        raise NotImplementedError
+        latent_history = world_model_lib.encode_observations(  # z_{t−h+1:t}, (B, h, D)
+            world_model=world_model, pixels=pixels
+        )
+        goal_latents = world_model_lib.encode_observations(  # z_g, (B, D)
+            world_model=world_model, pixels=goal_pixels
+        )[:, -1]
+        decision_states = cls(
+            latent_history=latent_history,
+            action_history=actions.to(latent_history.device, latent_history.dtype),
+            goal_latents=goal_latents,
+        )
+        return decision_states

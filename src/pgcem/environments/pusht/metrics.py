@@ -6,6 +6,7 @@ import numpy as np
 
 from pgcem.environments.base import metrics as base_metrics
 from pgcem.environments.base import state as base_state
+from pgcem.environments.pusht import state as pusht_state
 
 
 class PushTEpisodeMetrics(base_metrics.EpisodeMetrics):
@@ -30,16 +31,28 @@ class PushTEpisodeMetrics(base_metrics.EpisodeMetrics):
             `success_rate` (fraction), `mean_position_error` (‖agent and block positions −
             goal's‖, the quantity the env thresholds at 20), `mean_angle_error` (wrapped block
             angle difference, radians; thresholded at π/9), `mean_steps_to_success` (over
-            successful episodes).
+            successful episodes; NaN if none succeeded).
         """
-        raise NotImplementedError
+        assert isinstance(final_states, pusht_state.PushTState)
+        assert isinstance(goal_states, pusht_state.PushTState)
+        episode_successes = np.asarray(episode_successes, dtype=bool)
+        successful_lengths = np.asarray(episode_lengths)[episode_successes]
+        metrics = {
+            "success_rate": float(episode_successes.mean()),
+            "mean_position_error": float(final_states.position_errors(goal_states).mean()),
+            "mean_angle_error": float(final_states.angle_errors(goal_states).mean()),
+            "mean_steps_to_success": (
+                float(successful_lengths.mean()) if len(successful_lengths) else float("nan")
+            ),
+        }
+        return metrics
 
     @property
     def selection_metric(self) -> str:
         """`success_rate`."""
-        raise NotImplementedError
+        return "success_rate"
 
     @property
     def is_higher_better(self) -> bool:
         """True."""
-        raise NotImplementedError
+        return True

@@ -5,7 +5,7 @@
 
 hydra:
   run:
-    dir: outputs/eval_planner/${hydra:job.config_name}/${now:%Y-%m-%d_%H-%M-%S}
+    dir: outputs/eval_planner/${hydra:job.config_name}/${now:%Y-%m-%d_%H-%M-%S}_${oc.env:SLURM_JOB_ID,local}  # job id: parallel jobs never share a directory
   job:
     chdir: false
 
@@ -49,9 +49,12 @@ cem:
   num_elites: 30  # K, upstream
   num_iterations: 30  # I, upstream
   initial_action_std: 1.0  # σ₀, upstream var_scale
+  batch_size: 1  # environments solved together; upstream solver/cem.yaml, which fixes its random stream
+  context_size: 1  # latents the predictor starts each plan from: upstream's 1 (docs/algorithms.md, Decisions)
   num_policy_samples: 0  # N_π: no policy proposals
   scoring: cost  # cost = C (Eq. 1) | objective = J (Eq. 10)
 
 sac:
   run_directory: null  # no SAC agent
+  checkpoint: checkpoint_final.pt  # our choice: the agent at the end of training
   discount: null  # γ for J; unused when scoring by cost

@@ -12,6 +12,7 @@ from stable_worldmodel.wm import lewm
 from pgcem.environments.base import decision_state as base_decision_state
 from pgcem.environments.base import metrics as base_metrics
 from pgcem.environments.base import obs as base_obs
+from pgcem.environments.base import state as base_state
 
 
 class Environment(abc.ABC):
@@ -46,6 +47,21 @@ class Environment(abc.ABC):
         Returns:
             The world, without a policy set.
         """
+
+    @property
+    @abc.abstractmethod
+    def state_class(self) -> type[base_state.State]:
+        """The task's `State`, to read final and goal states from the info dict's `state`."""
+
+    @property
+    @abc.abstractmethod
+    def observation_class(self) -> type[base_obs.Observation]:
+        """The task's `Observation`, built from the planning policy's info dict."""
+
+    @property
+    @abc.abstractmethod
+    def history_keys(self) -> tuple[str, ...]:
+        """Info keys whose last h frames the planning policy tracks as `<key>_history`."""
 
     @property
     @abc.abstractmethod

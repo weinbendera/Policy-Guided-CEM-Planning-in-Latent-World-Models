@@ -71,6 +71,8 @@ required-imports = ["from __future__ import annotations"]
 "tests/**" = ["D", "ANN"]
 # Notebooks plot finished runs: no docstrings, annotations or __future__ import per cell.
 "notebooks/**" = ["D", "ANN", "I002", "E402"]
+# Entry points set MUJOCO_GL before importing pgcem or stable-worldmodel (headless rendering).
+"scripts/**" = ["E402"]
 
 [dependency-groups]
 dev = [

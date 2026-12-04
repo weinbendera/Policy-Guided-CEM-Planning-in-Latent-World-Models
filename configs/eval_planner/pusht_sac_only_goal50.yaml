@@ -5,7 +5,7 @@
 
 hydra:
   run:
-    dir: outputs/eval_planner/${hydra:job.config_name}/${now:%Y-%m-%d_%H-%M-%S}
+    dir: outputs/eval_planner/${hydra:job.config_name}/${now:%Y-%m-%d_%H-%M-%S}_${oc.env:SLURM_JOB_ID,local}  # job id: parallel jobs never share a directory
   job:
     chdir: false
 
@@ -39,19 +39,22 @@ evaluation:
   save_videos: true
 
 planning:
-  horizon: 5  # H, action blocks, upstream
-  receding_horizon: 5  # blocks executed before replanning, upstream
+  horizon: 1  # the agent picks one block per decision
+  receding_horizon: 1  # closed loop: act at every block (docs/algorithms.md, Decisions)
   action_block: 5  # frameskip: env steps per block, upstream
-  warm_start: true  # swm.PlanConfig default, which upstream uses
+  warm_start: false  # nothing to warm-start
 
 cem:
   num_samples: 300  # N, upstream solver/cem.yaml
   num_elites: 30  # K, upstream
   num_iterations: 30  # I, upstream
   initial_action_std: 1.0  # σ₀, upstream var_scale
+  batch_size: 1  # environments solved together; upstream solver/cem.yaml, which fixes its random stream
+  context_size: 1  # latents the predictor starts each plan from: upstream's 1 (docs/algorithms.md, Decisions)
   num_policy_samples: 0  # N_π: no policy proposals
   scoring: cost  # cost = C (Eq. 1) | objective = J (Eq. 10)
 
 sac:
   run_directory: ???  # outputs/train_sac/pusht/<timestamp>/ of the trained agent (step 4)
+  checkpoint: checkpoint_final.pt  # our choice: the agent at the end of training
   discount: null  # γ for J; unused when scoring by cost

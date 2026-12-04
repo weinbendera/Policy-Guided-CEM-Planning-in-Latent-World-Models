@@ -37,7 +37,7 @@ Follows `.agents/rules/rl-research-repo-structure.md`. In this repo:
   `configs/train_sac/pusht.yaml` and `configs/eval_planner/pusht_<method>[_goal50|_goal75].yaml`
   (reported results, on the test split), plus `pusht_baseline_upstream.yaml` (upstream's
   protocol, only to check the baseline against the paper).
-- Run outputs: `outputs/<script>/<experiment>/<YYYY-MM-DD_HH-MM-SS>/` (gitignored); report
+- Run outputs: `outputs/<script>/<experiment>/<YYYY-MM-DD_HH-MM-SS>_<Slurm job id>/` (gitignored); report
   figures: `figures/<name>.pdf`; notebook outputs are stripped on commit by nbstripout.
 - Slurm: `slurm/gpu.sbatch`. Researchers here have different ROSIE accounts, which come from
   each person's `SBATCH_ACCOUNT`.
@@ -53,6 +53,9 @@ Follows `.agents/rules/rl-research-repo-structure.md`. In this repo:
   results file there; our runs use per-run directories instead.
 - The checkpoint loads as `stable_worldmodel.wm.lewm.LeWM`, a port of `lewm/jepa.py`, so read
   `jepa.py` to understand the model but patch behaviour through stable-worldmodel's classes.
+- Random reads of dataset frames cost ~0.1 s each (every read decompresses a 100-frame chunk).
+  Training indexes `$STABLEWM_HOME/latents/`, every frame's z encoded once by the first
+  `train_sac.py` run; read frames only in bulk or a few at a time.
 
 ## Boundaries
 - Never edit `lewm/`: it is a byte-for-byte copy of upstream at a pinned commit.
