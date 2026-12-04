@@ -2,13 +2,15 @@
 paths:
   - "**/*.py"
   - "**/*.yaml"
+  - "**/*.ipynb"
 ---
 
 # Research coding style
 
 This is research code. A reader should be able to hold a file in one hand and the spec in the other
-and match them line by line. The spec is `docs/algorithms.md` (equations and pseudocode) and
-`docs/notation.md` (every symbol and its code name), plus the papers they cite. Base style is the
+and match them line by line. The spec is two docs, plus the papers they cite: `docs/algorithms.md`
+(equations and pseudocode) and `docs/notation.md` (every symbol and its code name). If a repo
+keeps them elsewhere, its instructions say where; the rules below apply to them all the same. Base style is the
 [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html); this file wins where
 it is more specific. Ruff checks formatting, import order, docstring presence and annotations; the
 rest is on you.
@@ -61,6 +63,8 @@ reformat code you aren't otherwise changing.
      shape if it is a tensor: `costs = ...  # C, (B, N)`.
 - Algorithm phases get upper-case comments matching the pseudocode labels in `docs/algorithms.md`:
   `# SAMPLE`, `# EVALUATE`, `# REFIT`.
+- A config value that is a spec quantity gets a trailing comment with its symbol and where the
+  value comes from: `discount: 0.99  # γ, SAC paper Table 1`, or `# tuned`, or `# our choice`.
 - Cite the paper when implementing its equation: `(SAC; Haarnoja et al., 2018)`.
 - Where the code knowingly departs from the spec, mark the line:
   `# DEVIATION: clamp log σ to [−5, 2]; the spec leaves it unbounded.` If the method itself
@@ -76,6 +80,7 @@ reformat code you aren't otherwise changing.
 - `Callable` states its signature: `Callable[[torch.Tensor], torch.Tensor]`, never bare.
 - `Any` only when deliberate, with `# noqa: ANN401` and the reason.
 - Annotate a local only when the right side doesn't show the type: `returns: list[float] = []`.
+- In notebooks, docstrings and annotations are optional; naming and symbol comments still apply.
 
 ## Imports
 
@@ -84,6 +89,9 @@ reformat code you aren't otherwise changing.
 - Alias only for standard abbreviations (`np`, `F`, `plt`, `pd`) or to avoid a clash. When a
   module's name is also a variable name in the file, add `_lib`:
   `from planning import critic as critic_lib`, then `critic = critic_lib.TwinCritic(...)`.
+- All imports go at the top of the file, unconditionally. No `if TYPE_CHECKING:` blocks: with
+  `from __future__ import annotations`, a plain import serves type hints too. If two modules
+  really import each other, restructure them rather than hiding the import.
 
 ## Returns
 
@@ -98,19 +106,6 @@ return (log_probabilities * temperature - min_q_values).mean()
 actor_loss = (log_probabilities * temperature - min_q_values).mean()  # L_π
 return actor_loss
 ```
-
-## Configs and runs
-
-- Each experiment is one OmegaConf YAML file that lists every field with its value. No `defaults:`
-  list, no base config to inherit from. One file shows the whole experiment, and diffing two
-  configs shows exactly what changed.
-- Every hyperparameter lives in the config, never as a literal in code. Its comment gives the
-  symbol and where the value comes from: `discount: 0.99  # γ, SAC paper Table 1` or `# tuned`.
-- Seed once, at the entry point, from the config's `seed`. Functions that sample take an
-  `rng: np.random.Generator` or `generator: torch.Generator` argument; no global `np.random.*`,
-  `random.*` or `torch.manual_seed` calls below the entry point.
-- Each run writes to its own new directory, never into an existing one, and saves there: the
-  resolved config, the git commit (and whether the tree was dirty), and its results.
 
 ## Training code
 

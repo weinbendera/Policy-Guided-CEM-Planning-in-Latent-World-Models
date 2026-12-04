@@ -9,7 +9,8 @@ LeWM plans (latent size, action blocks and scaling, evaluation protocol) are in 
 - Equation numbers are stable: append new ones, never renumber.
 - When the method changes, update this file in the same change. A local departure that doesn't
   change the method gets a `# DEVIATION:` comment in code instead.
-- Items marked **open** are not decided yet. Resolve them here before coding them.
+- A new question about the method goes under "Open questions" at the end, with its evidence,
+  for the user to decide. Once decided, it moves into the text above and into "Decisions".
 
 ## 1. Baseline: LeWM + CEM (upstream, unmodified)
 
@@ -38,12 +39,18 @@ The environment executes the returned plan's first blocks (all H on Push-T), the
 ## 2. SAC inside the frozen world model
 
 Goal-conditioned SAC (Haarnoja et al., 2018) trained only on imagined transitions. One SAC step is
-one action block, so a_t ∈ ℝ^A and γ discounts per block.
+one action block, so a_t ∈ ℝ^A and γ discounts per block. The policy and critics see the latent
+history, the predictor's context of h = 3 latents (one frame shows no velocity); in the equations
+below, z_t stands for that history z_{t−h+1:t}.
 
-**Eq. 3** r_t = d(z_t, z_g) − d(z_{t+1}, z_g)  (latent progress toward the goal)
+**Eq. 3** r_t = d(z_t, z_g) − d(z_{t+1}, z_g), d(z, z′) = ‖z − z′‖²₂  (latent progress toward the
+goal, on the newest latent). d is Eq. 1's distance, so a plan's rewards telescope:
+Σ_{k=0}^{H−1} r_{t+k} = d(z_t, z_g) − d(ẑ_{t+H}, z_g).
 
-**Eq. 4** a_t = tanh(u_t), u_t = μ_φ(z_t, z_g) + σ_φ(z_t, z_g) ⊙ ε, ε ~ N(0, I)
-  log π_φ(a_t | z_t, z_g) = log N(u_t; μ_φ, σ_φ²) − Σ_i log(1 − tanh²(u_{t,i}))
+**Eq. 4** a_t = c · tanh(u_t), u_t = μ_φ(z_t, z_g) + σ_φ(z_t, z_g) ⊙ ε, ε ~ N(0, I)
+  log π_φ(a_t | z_t, z_g) = log N(u_t; μ_φ, σ_φ²) − Σ_i log(1 − tanh²(u_{t,i})) − A log c
+  c is the largest |z-scored action| in the dataset, so tanh's range covers the data (c = 1 is
+  plain SAC).
 
 **Eq. 5** y = r_t + γ (min_i Q̄_i(z_{t+1}, a′, z_g) − α log π_φ(a′ | z_{t+1}, z_g)), a′ ~ π_φ(· | z_{t+1}, z_g)
 
@@ -51,14 +58,15 @@ one action block, so a_t ∈ ℝ^A and γ discounts per block.
 
 **Eq. 7** L_π = E[α log π_φ(ã | z_t, z_g) − min_i Q_i(z_t, ã, z_g)], ã ~ π_φ(· | z_t, z_g) (Eq. 4)
 
-**Eq. 8** L_α = E[−α (log π_φ(ã | z_t, z_g) + ℋ̄)]
+**Eq. 8** L_α = E[−α (log π_φ(ã | z_t, z_g) + ℋ̄)], ℋ̄ = −A; α is tuned by this loss throughout
 
 **Eq. 9** θ̄_i ← τ θ_i + (1 − τ) θ̄_i
 
 ```text
-# SAMPLE START    o_t from the offline dataset; z_t = encode(o_t)
-# RELABEL GOAL    o_g = a later frame of the same trajectory; z_g = encode(o_g)
-# IMAGINE         a_t ~ π_φ (Eq. 4); ẑ_{t+1} from the world model; r_t by Eq. 3; store in replay
+# SAMPLE START    o_{t−h+1:t} from the offline dataset; z_{t−h+1:t} = encode(o_{t−h+1:t})
+# RELABEL GOAL    o_g = the frame Δ ~ U[5, 75] env steps later in the same trajectory; z_g = encode(o_g)
+# IMAGINE         T_I = 10 blocks: a_t ~ π_φ (Eq. 4); ẑ_{t+1} from the world model; r_t by Eq. 3;
+#                 store in replay. Fixed length, no termination (near the goal r_t ≈ 0).
 # UPDATE CRITICS  minimize L_Q (Eqs. 5–6) on a replay minibatch
 # UPDATE ACTOR    minimize L_π (Eq. 7)
 # UPDATE TEMPERATURE  minimize L_α (Eq. 8)
@@ -70,19 +78,21 @@ one action block, so a_t ∈ ℝ^A and γ discounts per block.
 Two changes to Section 1, usable separately (the ablations) or together.
 
 **Policy proposals.** N_π of the N candidates come from rolling π_φ through the world model from
-z_t (Eq. 4 at each block); the other N − N_π are Gaussian as in Section 1.
+z_t (Eq. 4 at each block); the other N − N_π are Gaussian as in Section 1. They are drawn once per
+planning call and kept in every iteration (TD-MPC2 does the same). N_π = 15 of N = 300 by default
+(TD-MPC2's ≈5%), swept as part of the compute study.
 
 **Critic scoring.** Candidates are ranked by the objective below instead of Eq. 1 (CEM keeps the K
 with the highest J, i.e. minimizes −J):
 
 **Eq. 10** J = Σ_{k=0}^{H−1} γ^k r_{t+k} + γ^H min(Q₁, Q₂)(ẑ_{t+H}, a_{t+H}, z_g), with r_{t+k} by
-Eq. 3 on predicted latents
+Eq. 3 on predicted latents and a_{t+H} ~ π_φ(· | ẑ_{t+H}, z_g) a policy sample (as TD-MPC2)
 
 ```text
 μ ← 0 (or warm start), σ ← σ₀
+# PROPOSE    N_π candidates by rolling π_φ through the world model, once per call
 repeat I times:
     # SAMPLE     N − N_π Gaussian candidates as in Section 1
-    # PROPOSE    N_π candidates by rolling π_φ through the world model
     # EVALUATE   J by Eq. 10 (critic scoring) or C by Eq. 1 (proposals-only ablation)
     # SELECT     the K best candidates
     # REFIT      Eq. 2
@@ -102,21 +112,39 @@ Both changes go in stable-worldmodel's `CEMSolver.solve` (sampling) and the mode
 
 ## 4. Evaluation
 
-Success rate on held-out goals, reported as mean ± 95% CI over 5 seeds, with hypothesis tests
-against the baseline. Also plot success against goal distance and against compute per decision
-(N × I rollouts). The episode protocol is upstream's; see the README.
+The dataset's episodes are split once, by episode with a fixed seed: 90% train, 5% validation,
+5% test. The agent trains only on train, validation during training uses validation, and every
+reported result uses test, so goals are truly held out. The baseline is also run once on
+upstream's protocol (every episode, seed 42) to check it against the paper.
+
+Success rate on held-out goals, reported as mean ± 95% CI over 5 seeds, each method compared with
+the baseline by a paired t-test by seed (each seed evaluates every method on the same 50
+episodes). Goals are 25 env steps ahead (upstream's protocol, for comparison with the paper),
+and 50 and 75 steps ahead with a budget of twice the offset: LeWM + CEM already succeeds 96% of
+the time at 25, so longer goals are where value beyond the horizon can show. Also plot success
+against goal distance and against compute per decision (N × I rollouts). The episode protocol
+is otherwise upstream's; see the README.
+
+## Decisions
+
+Decided 2026-12-03 from the sources: LeWM = Maes et al. (2026), arXiv 2603.19312 v3; TD-MPC2 =
+Hansen et al. (2024), paper and official code.
+
+| Question | Decision | Why |
+|---|---|---|
+| d in Eq. 3 | Squared L2 | LeWM's planning cost is squared L2 on the last latent (LeWM §3.2, Eq. 4); rewards then telescope to the baseline cost |
+| State for SAC | Latent history, h = 3 | LeWM's predictor uses h = 3 on Push-T (LeWM App. D); one frame shows no velocity |
+| Action scale c | Largest \|z-scored action\| in the dataset | Not in the paper; z-scoring is in `lewm/eval.py`. Measured in roadmap step 1 |
+| a_{t+H} in Eq. 10 | A policy sample | TD-MPC2's value estimate does the same (code, `_estimate_value`) |
+| Proposals per call | Drawn once, kept every iteration | TD-MPC2 (code, `_plan`) |
+| N_π | 15 of 300, swept | TD-MPC2 uses 24 of 512 (config `num_pi_trajs`) |
+| Temperature | Tuned by Eq. 8, ℋ̄ = −A | Reward scale under squared L2 isn't known in advance; TD-MPC2 saw no difference (§3.1) |
+| Termination | None; T_I = 10 blocks | Neither paper defines latent goal-reaching; progress reward ≈ 0 at the goal |
+| Training goal offset | Δ ~ U[5, 75] env steps | Covers the evaluation offsets; LeWM evaluates at 25 (LeWM App. F.1) |
+| Evaluation distance | 25, 50 and 75 steps | LeWM + CEM is at 96.0 ± 2.83% at 25 (LeWM Table 5) |
+| Held-out episodes | Split by episode, fixed seed: 90% train, 5% validation, 5% test | Upstream evaluates on episodes LeWM trained on; our claim is about goals the agent never trained on. Upstream's protocol is kept once, to check the baseline against LeWM's 96% |
+| Significance test | Paired t-test by seed | LeWM runs none; our seeds share episodes across methods |
 
 ## Open questions
 
-- **d in Eq. 3:** squared L2 (matching Eq. 1) or L2?
-- **State for SAC:** the predictor conditions on h = 3 latents. Do π_φ and Q_i see only z_t, or
-  the same history?
-- **Action range:** tanh bounds actions to ±1 in z-scored space, about ±1 std of the dataset's
-  actions. Rescale (a = c · tanh(u)), and with what c?
-- **a_{t+H} in Eq. 10:** the policy mean at ẑ_{t+H}, or a sample?
-- **Proposals per iteration:** are the N_π policy candidates redrawn every CEM iteration or only
-  in the first?
-- **Temperature:** tuned by Eq. 8 with ℋ̄ = −A, or fixed α?
-- **Termination:** does an imagined episode end when the goal is reached (and if so, by what
-  threshold), or only at a fixed length?
-- **Goal offset:** how far ahead in the trajectory is z_g sampled during training?
+None at the moment.

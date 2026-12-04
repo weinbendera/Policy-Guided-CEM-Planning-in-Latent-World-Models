@@ -1,0 +1,68 @@
+# Goal-conditioned SAC trained inside the frozen LeWM on Push-T (docs/algorithms.md §2).
+# SAC values cite Haarnoja et al. (2018), Appendix D, Table 1, which counts env steps; here one
+# step is an action block (5 env steps), so γ in particular may need revisiting.
+# `???` marks a value still to be set; its comment says how (docs/roadmap.md).
+
+hydra:
+  run:
+    dir: outputs/train_sac/${hydra:job.config_name}/${now:%Y-%m-%d_%H-%M-%S}
+  job:
+    chdir: false
+
+environment:
+  name: pusht  # key in pgcem.environments
+
+seed: 0  # vary 1..5 on the command line for the reported runs
+device: cuda
+
+world_model:
+  checkpoint: quentinll/lewm-pusht
+  history_size: 3  # h, LeWM predictor context
+  image_size: 224  # LeWM ViT input
+  latent_dim: 192  # D
+  action_block: 5  # env steps per block; A = 5 × 2 = 10
+
+dataset:
+  name: pusht_expert_train
+  cache_dir: null  # null = stable-worldmodel default ($STABLEWM_HOME)
+  keys_to_cache: [action, proprio, state]  # as the eval configs, so normalizers match
+  split:  # by episode; identical in every config, so all runs and methods share one split
+    seed: 0  # the split's own seed, separate from the run's seed
+    validation_fraction: 0.05
+    test_fraction: 0.05  # the remaining 90% is for training
+  min_goal_offset_steps: 5  # Δ ~ U[5, 75] env steps: covers the eval offsets 25, 50, 75
+  max_goal_offset_steps: 75
+
+imagination:
+  num_start_states: ???  # start states encoded per iteration; size with a short run (step 3)
+  rollout_length: 10  # T_I blocks per imagined episode = the 50-step eval budget; no termination
+
+policy:
+  hidden_dim: 256  # SAC Table 1
+  num_hidden_layers: 2  # SAC Table 1
+  action_scale: ???  # c = max |z-scored action| in the dataset; measure it (roadmap step 1)
+  log_std_bounds: [-5.0, 2.0]  # our choice; not in the spec, marked DEVIATION in code
+
+critic:
+  hidden_dim: 256  # SAC Table 1
+  num_hidden_layers: 2  # SAC Table 1
+
+sac:
+  discount: 0.99  # γ per block; SAC Table 1 (per env step there)
+  learning_rate: 3.0e-4  # SAC Table 1, all networks
+  batch_size: 256  # B, SAC Table 1
+  replay_capacity: 1000000  # SAC Table 1
+  target_update_rate: 0.005  # τ, SAC Table 1
+  learn_temperature: true  # tune α by Eq. 8
+  initial_temperature: 1.0  # our choice: log α = 0 at the start
+  target_entropy: -10.0  # ℋ̄ = −A, the usual choice when α is tuned
+  updates_per_iteration: ???  # gradient steps per iteration; size with a short run (step 3)
+
+training:
+  num_iterations: ???  # imagination + update rounds; size with a short run (step 3)
+  save_every: 100  # our choice: checkpoint_iter_<n>.pt every this many iterations
+  resume_from: null  # a checkpoint path; also set hydra.run.dir to that run's directory
+  validation:
+    every: 50  # our choice; 0 turns validation off
+    num_episodes: 20  # our choice: real episodes from the validation split, acting alone
+    save_best: true  # keep checkpoint_best.pt by validation success rate

@@ -1,7 +1,8 @@
 # AGENTS.md
 
 ## Commands
-- Install: `uv sync`. Add dependencies with `uv add <package>` (dev tools: `uv add --dev`), never pip.
+- Install: `uv sync` (installs `pgcem` from `src/` in editable mode). Add dependencies with
+  `uv add <package>` (dev tools: `uv add --dev`), never pip.
 - Lint and format: `uv run ruff check --fix .` then `uv run ruff format .`. Ruff owns style; its
   config in `pyproject.toml` excludes `lewm/`.
 - ROSIE job (any entry point, one GPU; account from `$SBATCH_ACCOUNT`, see the `rosie-scheduling`
@@ -10,11 +11,16 @@
   `uv run python lewm/eval.py --config-name=pusht policy=quentinll/lewm-pusht`
 
 ## Topic rules
-- Before writing or editing Python or experiment configs, read
-  `.agents/rules/research-coding-style.md`. It covers naming, symbol comments, `# DEVIATION:`
-  markers, fully specified OmegaConf configs, seeding, run directories and frozen models.
+- Before writing or editing Python, configs or notebooks, read
+  `.agents/rules/research-coding-style.md`: how code reads against the paper (naming, symbol
+  comments, docstrings, `# DEVIATION:` markers, losses, frozen models).
+- Before adding or moving a module, script, config, notebook or Slurm script, read
+  `.agents/rules/rl-research-repo-structure.md`: `base/` contracts and implementation packages,
+  thin entry points, one complete config per experiment, run directories and metrics.
 
 ## Docs
+- Implementation order: `docs/roadmap.md`. Every module under `src/pgcem/` starts as a stub
+  whose docstring is its spec; implement them in the roadmap's order, and pass each step's check.
 - Method spec: `docs/algorithms.md` (numbered equations, pseudocode labels, open questions).
   Read the relevant section before implementing any part of the method; resolve an open question
   there, with the user, before coding it.
@@ -23,22 +29,25 @@
 - Setup, data download and how LeWM plans: `README.md`.
 
 ## Layout
-- Library code (networks, losses, the guided planner) goes in packages next to `lewm/`, never
-  inside it.
-- Each entry point is a thin script in `scripts/` (`scripts/train_sac.py`): load the config, seed,
-  make the run directory, call package code.
-- Each experiment is one config at `configs/<script>/<experiment>.yaml`, e.g.
-  `configs/train_sac/pusht.yaml`, `configs/eval_planner/pusht_proposals_only.yaml`. An ablation
-  is its own file. Seeds are a command-line override (`seed=3`), recorded in the run's saved config.
-- Each run writes to `outputs/<script>/<experiment>/<YYYY-MM-DD_HH-MM-SS>/` (gitignored).
-- `slurm/` holds one experiment-agnostic batch script per resource type (`gpu.sbatch`). Reuse one,
-  overriding resources on the `sbatch` command line; add a new type only when none fits. Never
-  put `--account` in them: researchers here have different ROSIE accounts.
+Follows `.agents/rules/rl-research-repo-structure.md`. In this repo:
+- The package is `pgcem` (`src/pgcem/`); never put our code in `lewm/`. Implementations:
+  `environments/pusht/`, `agents/sac/`, `training/sac/`. `world_model.py` (the frozen LeWM),
+  `data.py` and `runs.py` are shared by everything.
+- Entry points: `scripts/train_sac.py`, `scripts/eval_planner.py`. Configs:
+  `configs/train_sac/pusht.yaml` and `configs/eval_planner/pusht_<method>[_goal50|_goal75].yaml`
+  (reported results, on the test split), plus `pusht_baseline_upstream.yaml` (upstream's
+  protocol, only to check the baseline against the paper).
+- Run outputs: `outputs/<script>/<experiment>/<YYYY-MM-DD_HH-MM-SS>/` (gitignored); report
+  figures: `figures/<name>.pdf`; notebook outputs are stripped on commit by nbstripout.
+- Slurm: `slurm/gpu.sbatch`. Researchers here have different ROSIE accounts, which come from
+  each person's `SBATCH_ACCOUNT`.
 
 ## Gotchas
 - stable-worldmodel is pinned to 0.1.1 and transformers to <5.9 for reasons given in
   `pyproject.toml`. Don't change either pin.
 - Windows installs CPU-only PyTorch. Write and debug there; train and evaluate on ROSIE.
+- Entry scripts must set `os.environ["MUJOCO_GL"] = "egl"` before importing `pgcem` or
+  stable-worldmodel, or rendering fails on ROSIE's headless nodes (as in `lewm/eval.py`).
 - Datasets, checkpoints and upstream eval results live under `$STABLEWM_HOME`
   (default `~/.stable_worldmodel`), not in the repo. Upstream `eval.py` appends every run to one
   results file there; our runs use per-run directories instead.

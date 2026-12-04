@@ -18,7 +18,18 @@ dependencies = [
     "transformers>=4.50,<5.9",
     "torch",
     "torchvision",
+    "matplotlib>=3.11.2",
+    "pandas>=3.0.6",
+    "tensorboard>=2.22.0",
 ]
+
+[build-system]
+requires = ["uv_build>=0.10.7,<0.11"]
+build-backend = "uv_build"
+
+# The importable package is src/pgcem (not the long project name above).
+[tool.uv.build-backend]
+module-name = "pgcem"
 
 # GPU runs happen on ROSIE (Linux), which gets CUDA 12.6 builds of PyTorch: they
 # support the widest range of GPUs and drivers. Other platforms get the default
@@ -58,8 +69,12 @@ required-imports = ["from __future__ import annotations"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D", "ANN"]
+# Notebooks plot finished runs: no docstrings, annotations or __future__ import per cell.
+"notebooks/**" = ["D", "ANN", "I002", "E402"]
 
 [dependency-groups]
 dev = [
+    "ipykernel>=7.4.0",
+    "nbstripout>=0.9.2",
     "ruff>=0.17.6",
 ]

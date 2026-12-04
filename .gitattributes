@@ -1,3 +1,8 @@
 # Shell scripts run on Linux (ROSIE); keep LF even in Windows checkouts.
 *.sh     text eol=lf
 *.sbatch text eol=lf
+
+# Notebooks are committed without outputs. The filter is defined per clone by
+# `uv run nbstripout --install` (see README Setup); your working copy keeps its outputs.
+*.ipynb filter=nbstripout
+*.ipynb diff=ipynb

@@ -35,7 +35,7 @@ Other accounts (faculty, staff, research groups) exist but aren't recorded here.
 `sacctmgr` reports, and add a row to this table when you learn one.
 
 - If the user has more than one account, ask which one this project should use, unless the
-  project's `AGENTS.md` already says. Coursework usually belongs on `students`.
+  project's agent instructions already say. Coursework usually belongs on `students`.
 - Set the account in the user's environment, not in shared scripts, so one script serves
   researchers with different accounts. Add to `~/.bashrc` on ROSIE:
   ```bash

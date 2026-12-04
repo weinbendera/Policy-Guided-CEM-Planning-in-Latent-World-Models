@@ -1,0 +1,56 @@
+# LeWM + CEM baseline on Push-T (docs/algorithms.md §1). Matches upstream
+# lewm/config/eval/pusht.yaml + solver/cem.yaml, so it should reproduce lewm/eval.py's result.
+# `???` marks a value still to be set; its comment says how (docs/roadmap.md).
+
+hydra:
+  run:
+    dir: outputs/eval_planner/${hydra:job.config_name}/${now:%Y-%m-%d_%H-%M-%S}
+  job:
+    chdir: false
+
+method: baseline  # baseline | sac_only | proposals_only | critic_only | guided_cem
+seed: 42  # upstream eval seed; vary 1..5 on the command line for the reported runs
+device: cuda
+
+world_model:
+  checkpoint: quentinll/lewm-pusht  # downloads to $STABLEWM_HOME/checkpoints/ on first use
+  history_size: 3  # h, LeWM predictor context
+  image_size: 224  # LeWM ViT input
+
+environment:
+  name: pusht  # key in pgcem.environments; the task's mechanics live in that package
+  num_envs: 50  # one per evaluation episode, as upstream
+
+dataset:
+  name: pusht_expert_train
+  cache_dir: null  # null = stable-worldmodel default ($STABLEWM_HOME)
+  keys_to_cache: [action, proprio, state]  # upstream
+  split:  # by episode; identical in every config, so all runs and methods share one split
+    seed: 0  # the split's own seed, separate from the run's seed
+    validation_fraction: 0.05
+    test_fraction: 0.05  # the remaining 90% is for training
+
+evaluation:
+  num_episodes: 50  # upstream
+  episode_split: test  # test = held-out episodes | all = upstream's protocol
+  goal_offset_steps: 25  # upstream: goal is 25 env steps after the start
+  eval_budget: 50  # env steps per episode, upstream
+  save_videos: true
+
+planning:
+  horizon: 5  # H, action blocks, upstream
+  receding_horizon: 5  # blocks executed before replanning, upstream
+  action_block: 5  # frameskip: env steps per block, upstream
+  warm_start: true  # swm.PlanConfig default, which upstream uses
+
+cem:
+  num_samples: 300  # N, upstream solver/cem.yaml
+  num_elites: 30  # K, upstream
+  num_iterations: 30  # I, upstream
+  initial_action_std: 1.0  # σ₀, upstream var_scale
+  num_policy_samples: 0  # N_π: no policy proposals
+  scoring: cost  # cost = C (Eq. 1) | objective = J (Eq. 10)
+
+sac:
+  run_directory: null  # no SAC agent
+  discount: null  # γ for J; unused when scoring by cost
