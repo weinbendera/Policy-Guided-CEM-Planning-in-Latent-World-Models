@@ -175,3 +175,12 @@ while the agent, acting alone in the real environment, leaves the arena (validat
    without the outlier. Run as `configs/train_sac/pusht_action_scale_q99.yaml` (job 307468),
    evaluated with the `pusht_<method>_q99*.yaml` configs, so both are ready to compare.
 3. Keep c and penalize out-of-data actions or latents (a method change not yet specified).
+
+More evidence (256 training starts, the policy rolled 100 blocks through LeWM; diagnostic, not
+a reported result). At iteration 300 the c = max agent collapses the predicted latent in one
+block (|ẑ| 5.9; reward +92 on the first block, then ≈ 0, goal distance frozen at ≈ 221 from
+≈ 296). The c = q99 agent at iteration 200 keeps realistic latents (|ẑ| ≈ 12), closes the
+distance over its 10 trained blocks (296 → 260) and drifts back beyond them (312 at 100). In
+both, min(Q₁, Q₂) at the start underestimates the 100-block discounted return by ≈ 100
+(clipped double-Q bias compounding over γ = 0.99's horizon of ~100 blocks) but ranks starts
+like it (correlation 0.97 and 0.77), and only the ranking enters CEM's selection by J.
