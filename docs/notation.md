@@ -1,0 +1,71 @@
+# Notation
+
+Every symbol used in `docs/algorithms.md` and in code comments, with the name code uses for it.
+Add a row when you introduce a symbol. One meaning per symbol: if a paper uses a symbol we already
+use for something else, give the new quantity a different symbol here and note it.
+
+`t` counts **action blocks** (one planning step = 5 environment steps), not environment steps.
+
+## Dimensions
+
+| Symbol | Meaning | Code name | Value (Push-T) |
+|---|---|---|---|
+| B | Batch size: environments during evaluation, states in a SAC minibatch | `batch_size` | |
+| N | CEM candidates per iteration | `num_samples` | 300 |
+| N_π | Candidates per iteration proposed by the policy (the rest are Gaussian) | `num_policy_samples` | |
+| K | CEM elites kept per iteration | `num_elites` | 30 |
+| I | CEM iterations per replan | `num_iterations` | 30 |
+| H | Planning horizon, in action blocks | `horizon` | 5 |
+| D | Latent dimension | `latent_dim` | 192 |
+| A | Action-block dimension (frameskip × primitive action dim) | `action_dim` | 10 = 5 × 2 |
+| h | Predictor history length, in latents | `history_size` | 3 |
+
+## World model (frozen LeWM)
+
+| Symbol | Meaning | Code name | Shape |
+|---|---|---|---|
+| o_t | Observation (pixels) | `observations` | (B, 3, 224, 224) |
+| z_t | Encoded latent state | `latents` | (B, D) |
+| z_g | Goal latent | `goal_latents` | (B, D) |
+| ẑ_{t+k} | Latent predicted by the world model k blocks ahead | `predicted_latents` | (B, N, H, D) |
+| a_t | Action block, in z-scored action space | `actions` | (B, A) |
+| d(z, z′) | Latent distance used by the reward | `latent_distance` | |
+
+## Planning (CEM)
+
+| Symbol | Meaning | Code name | Shape |
+|---|---|---|---|
+| μ | CEM mean over action sequences | `action_mean` | (B, H, A) |
+| σ | CEM standard deviation. stable-worldmodel names this `var`, but it is a std: it scales the noise and is refit with `.std()` | `action_std` | (B, H, A) |
+| σ₀ | Initial CEM std (`var_scale` upstream) | `initial_action_std` | 1.0 |
+| C | Baseline cost of a candidate plan, Eq. 1 (minimized) | `costs` | (B, N) |
+| J | Critic-scored objective of a candidate plan, Eq. 10 (maximized) | `objective` | (B, N) |
+
+## SAC
+
+| Symbol | Meaning | Code name | Shape |
+|---|---|---|---|
+| r_t | Latent-progress reward, Eq. 3 | `rewards` | (B,) |
+| γ | Discount per action block | `discount` | |
+| π_φ | Goal-conditioned policy with parameters φ | `policy` | |
+| μ_φ, σ_φ | Mean and std of the policy's pre-tanh Gaussian | `policy_mean`, `policy_std` | (B, A) |
+| ε | Standard normal noise for reparameterized sampling | `noise` | (B, A) |
+| Q₁, Q₂ | Twin critics with parameters θ₁, θ₂ | `critics` | |
+| Q̄₁, Q̄₂ | Target critics with parameters θ̄₁, θ̄₂ | `target_critics` | |
+| y | Critic target, Eq. 5 | `critic_targets` | (B,) |
+| α | SAC entropy temperature (only meaning of α in this project) | `temperature` | |
+| ℋ̄ | Target entropy for temperature tuning | `target_entropy` | |
+| τ | Polyak rate for target critics (only meaning of τ in this project) | `target_update_rate` | |
+| L_Q, L_π, L_α | Critic, actor and temperature losses, Eqs. 6–8 | `critic_loss`, `actor_loss`, `temperature_loss` | scalar |
+
+## Upstream names that clash
+
+- `H` in `lewm/jepa.py` is the number of context frames and also the image height, not our
+  planning horizon.
+- `var` and `var_scale` in stable-worldmodel's `CEMSolver` are standard deviations (σ, σ₀).
+- `topk` and `n_steps` in `CEMSolver` are our K and I.
+
+## Abbreviations
+
+On top of the shared list in `.agents/rules/research-coding-style.md`: `cem`, `sac`, `lewm`, `vit`,
+`mpc`.

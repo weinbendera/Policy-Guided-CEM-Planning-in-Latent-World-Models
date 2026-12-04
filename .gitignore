@@ -222,3 +222,13 @@ __marimo__/
 # Hydra run directories (created by lewm/eval.py)
 outputs/
 multirun/
+
+# Agent tool folders: local links into .agents/, made by .agents/scripts/link-agent-tools.sh
+.claude/
+.cursor/
+.codex/
+.mcp.json
+
+# Slurm job logs (the folder itself is kept, because Slurm will not create it)
+slurm_logs/*
+!slurm_logs/.gitkeep

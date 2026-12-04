@@ -35,12 +35,32 @@ lewm/                 Code from the LeWM paper's repository, unmodified (MIT)
   config/eval/        Hydra configs: pusht (our main task), tworoom, cube, reacher
   config/eval/solver/cem.yaml   CEM hyperparameters
   LICENSE
-pyproject.toml        Dependencies, with the reason for each version pin
+docs/
+  algorithms.md       The method: numbered equations, pseudocode, open questions
+  notation.md         Every symbol, what it means and its name in code
+AGENTS.md             Instructions for coding agents (Claude Code, Codex, Cursor, ...)
+.agents/              Agent tooling (skills, rules, ontology); the only committed copy
+slurm/gpu.sbatch      Runs any entry point on one ROSIE GPU
+pyproject.toml        Dependencies, with the reason for each version pin; ruff config
 uv.lock               Exact locked versions (commit it)
 ```
 
 Our own code (SAC training and the guided planner) will live next to `lewm/`, not
-inside it, so `lewm/` stays a clean copy of upstream.
+inside it, so `lewm/` stays a clean copy of upstream. Experiments follow one pattern:
+
+```
+scripts/<script>.py                         Entry point, e.g. train_sac.py
+configs/<script>/<experiment>.yaml          One complete config per experiment
+outputs/<script>/<experiment>/<timestamp>/  One directory per run (gitignored)
+```
+
+On ROSIE, set your Slurm account once in `~/.bashrc` (`export SBATCH_ACCOUNT=<account>` and
+`export SLURM_ACCOUNT=<account>`; `sacctmgr -nP show assoc user=$USER format=account` lists
+yours), then submit from the repository root:
+
+```bash
+sbatch -J pusht slurm/gpu.sbatch scripts/train_sac.py --config-name=pusht seed=3
+```
 
 ## Setup
 
@@ -55,6 +75,19 @@ This creates `.venv/` with Python 3.12 and installs the exact versions in `uv.lo
 - **Linux (ROSIE):** PyTorch comes from the CUDA 12.6 index.
 - **Windows:** you get the CPU-only build, which is enough for writing and
   debugging code.
+
+**Coding agents.** Agent tooling (skills, rules) is committed only in `.agents/`. Each
+tool's own folder (`.claude/`, `.cursor/`, `.mcp.json`, ...) is made of local links into
+it and is gitignored. Make the links after cloning, and again after pulling new skills
+or rules:
+
+```bash
+bash .agents/scripts/link-agent-tools.sh
+```
+
+On Windows, turn on Developer Mode first (Settings → System → For developers) and run
+it from Git Bash: creating symlinks needs Developer Mode, and the script stops with a
+message without it. Linux and macOS need nothing extra.
 
 `eval.py` needs an NVIDIA GPU, so run evaluation and training on ROSIE. Install
 uv there once with `curl -LsSf https://astral.sh/uv/install.sh | sh`.

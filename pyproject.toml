@@ -31,3 +31,35 @@ torchvision = [{ index = "pytorch-cu126", marker = "sys_platform == 'linux'" }]
 name = "pytorch-cu126"
 url = "https://download.pytorch.org/whl/cu126"
 explicit = true
+
+# Checks the mechanical half of .agents/rules/research-coding-style.md; the rest of
+# that file is followed by hand. RET is left off on purpose: RET504 forbids the
+# "assign, then return the name" pattern the style rule requires.
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["lewm"]  # unmodified upstream code; see README "Where lewm/ comes from"
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",  # pycodestyle, pyflakes
+    "I",            # import order, and the required __future__ import below
+    "UP",           # builtin generics, X | Y, collections.abc
+    "D",            # docstrings
+    "ANN",          # annotations
+]
+ignore = ["D107"]  # __init__ args are documented in the class docstring
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.isort]
+required-imports = ["from __future__ import annotations"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "ANN"]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.6",
+]
