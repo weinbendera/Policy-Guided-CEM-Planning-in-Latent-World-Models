@@ -1,6 +1,5 @@
 # Longer goals: 75 env steps ahead, budget 150 (docs/algorithms.md §4).
 # Ablation: CEM with SAC policy proposals, scored by the baseline cost C (docs/algorithms.md §3).
-# `???` marks a value still to be set; its comment says how (docs/roadmap.md).
 
 hydra:
   run:
@@ -54,6 +53,6 @@ cem:
   scoring: cost  # cost = C (Eq. 1) | objective = J (Eq. 10)
 
 sac:
-  run_directory: ???  # outputs/train_sac/pusht/<timestamp>/ of the trained agent (step 4)
+  run_directory: outputs/train_sac/pusht/2026-12-04_01-41-10_307352  # the trained agent (job 307352)
   checkpoint: checkpoint_final.pt  # our choice: the agent at the end of training
   discount: null  # γ for J; unused when scoring by cost

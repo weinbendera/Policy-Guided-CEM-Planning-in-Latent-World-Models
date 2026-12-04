@@ -1,7 +1,6 @@
 # Longer goals: 75 env steps ahead, budget 150 (docs/algorithms.md §4).
 # LeWM + CEM baseline on Push-T (docs/algorithms.md §1). Matches upstream
 # lewm/config/eval/pusht.yaml + solver/cem.yaml, so it should reproduce lewm/eval.py's result.
-# `???` marks a value still to be set; its comment says how (docs/roadmap.md).
 
 hydra:
   run:
