@@ -56,6 +56,6 @@ cem:
   scoring: cost  # cost = C (Eq. 1) | objective = J (Eq. 10)
 
 sac:
-  run_directory: ???  # the run of configs/train_sac/pusht_reward_distance_gamma095.yaml, set once it starts
+  run_directory: outputs/train_sac/pusht_reward_distance_gamma095/2026-12-12_22-10-07_311667  # the γ = 0.95 distance-reward agent (job 311667)
   checkpoint: checkpoint_best.pt  # the best validation success rate during training (decided 2026-12-12)
   discount: null  # γ for J; unused when scoring by cost
