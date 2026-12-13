@@ -22,7 +22,8 @@ def latent_distance(latents: torch.Tensor, goal_latents: torch.Tensor) -> torch.
     Returns:
         d(z, z_g) for each latent. Shape (...).
     """
-    raise NotImplementedError
+    distances = ((latents - goal_latents) ** 2).sum(dim=-1)  # d(z, z_g), (...)
+    return distances
 
 
 def latent_progress_rewards(
@@ -42,4 +43,7 @@ def latent_progress_rewards(
     Returns:
         r_t, positive when the block moved closer to the goal. Shape (...).
     """
-    raise NotImplementedError
+    rewards = latent_distance(latents, goal_latents) - latent_distance(
+        next_latents, goal_latents
+    )  # r_t, (...)
+    return rewards

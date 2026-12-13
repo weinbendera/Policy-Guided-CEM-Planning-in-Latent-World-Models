@@ -170,10 +170,57 @@ def sample_start_and_goal_rows(
     raise NotImplementedError
 
 
+def history_rows(
+    dataset: swm.data.HDF5Dataset, rows: np.ndarray, history_size: int, action_block: int
+) -> np.ndarray:
+    """Rows of the h frames ending at each row, one action block apart.
+
+    The latent history z_{t−h+1:t} counts action blocks, so its frames are `action_block`
+    environment steps apart. Windows that would reach before their episode's first row repeat
+    that row instead.
+
+    Args:
+        dataset: The offline dataset.
+        rows: Row of the newest frame of each window. Shape (B,).
+        history_size: h, frames per window.
+        action_block: Environment steps per action block (5).
+
+    Returns:
+        Rows of each window's frames, oldest first. Shape (B, h).
+    """
+    rows = np.asarray(rows, dtype=np.int64)
+    steps_into_episode = dataset.get_col_data("step_idx")[rows].astype(np.int64)  # (B,)
+    steps_back = action_block * np.arange(history_size - 1, -1, -1)  # (h,), oldest first
+    window_rows = rows[:, None] - np.minimum(steps_back[None, :], steps_into_episode[:, None])
+    return window_rows
+
+
+def _read_rows(dataset: swm.data.HDF5Dataset, column: str, rows: np.ndarray) -> np.ndarray:
+    """Read the given rows of one column straight from the HDF5 file, in any order.
+
+    HDF5 fancy indexing needs increasing, unique indices, and `get_row_data` reads every column
+    (pixels included), so read the sorted unique rows of this column alone and re-expand.
+
+    Args:
+        dataset: The offline dataset.
+        column: The column to read, e.g. `pixels`.
+        rows: Row indices, any shape and order.
+
+    Returns:
+        The values. Shape rows.shape + the column's per-row shape.
+    """
+    unique_rows, inverse = np.unique(rows, return_inverse=True)
+    dataset._open()  # stable-worldmodel opens the file lazily
+    values = dataset.h5_file[column][unique_rows][inverse.reshape(-1)]
+    values = values.reshape(*rows.shape, *values.shape[1:])
+    return values
+
+
 def load_pixels(
     dataset: swm.data.HDF5Dataset,
     rows: np.ndarray,
     history_size: int,
+    action_block: int,
     transform: Callable[[torch.Tensor], torch.Tensor],
 ) -> torch.Tensor:
     """Load and normalize the frames ending at each row, for encoding.
@@ -182,9 +229,50 @@ def load_pixels(
         dataset: The offline dataset.
         rows: Row index of the last frame of each window. Shape (B,).
         history_size: h, frames per window (rows near an episode start are padded).
+        action_block: Environment steps between frames (5).
         transform: The image transform from `lewm/eval.py` (ImageNet normalize, resize to 224).
 
     Returns:
         o for each window. Shape (B, h, 3, 224, 224).
     """
-    raise NotImplementedError
+    window_rows = history_rows(dataset, rows, history_size, action_block)  # (B, h)
+    frames = torch.from_numpy(_read_rows(dataset, "pixels", window_rows))  # (B, h, H, W, 3)
+    frames = frames.flatten(0, 1).permute(0, 3, 1, 2)  # (B·h, 3, H, W), uint8
+    pixels = torch.stack([transform(frame) for frame in frames])  # as WorldModelPolicy
+    pixels = pixels.reshape(*window_rows.shape, *pixels.shape[1:])  # o, (B, h, 3, 224, 224)
+    return pixels
+
+
+def load_action_history(
+    dataset: swm.data.HDF5Dataset,
+    rows: np.ndarray,
+    history_size: int,
+    action_block: int,
+    action_normalizer: preprocessing.StandardScaler,
+) -> torch.Tensor:
+    """The z-scored action blocks between the frames `load_pixels` returns: a_{t−h+1:t−1}.
+
+    A block is the `action_block` primitive actions taken from one frame to the next, each
+    z-scored, concatenated in time order: the layout `WorldModelPolicy` executes CEM's plans in.
+    Where a window repeats its episode's first frame, the block is zero (the mean action).
+
+    Args:
+        dataset: The offline dataset.
+        rows: Row index of the last frame of each window. Shape (B,).
+        history_size: h, frames per window.
+        action_block: Environment steps per action block (5).
+        action_normalizer: The `action` normalizer from `fit_normalizers`.
+
+    Returns:
+        a_{t−h+1:t−1}. Shape (B, h − 1, A), A = action_block × primitive action dim.
+    """
+    window_rows = history_rows(dataset, rows, history_size, action_block)[:, :-1]  # (B, h − 1)
+    step_rows = window_rows[..., None] + np.arange(action_block)  # (B, h − 1, action_block)
+    primitive_actions = dataset.get_col_data("action")[step_rows]  # (B, h − 1, block, 2)
+    shape = primitive_actions.shape
+    normalized = action_normalizer.transform(primitive_actions.reshape(-1, shape[-1]))
+    action_blocks = normalized.reshape(*shape[:2], -1)  # (B, h − 1, A)
+    is_padding = window_rows == history_rows(dataset, rows, history_size, action_block)[:, 1:]
+    action_blocks[is_padding] = 0.0  # repeated frames: no movement between them
+    action_history = torch.as_tensor(action_blocks, dtype=torch.float32)
+    return action_history

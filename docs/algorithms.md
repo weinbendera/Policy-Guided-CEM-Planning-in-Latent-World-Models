@@ -147,4 +147,29 @@ Hansen et al. (2024), paper and official code.
 
 ## Open questions
 
-None at the moment.
+### How many frames the decision state holds at evaluation (raised 2026-12-12)
+
+**Evidence.** stable-worldmodel 0.1.1's `World` gives the policy one frame per environment: its
+info arrays are `(num_envs, 1, ...)` (`EnvPool._stack_fresh`), it has no frame-stacking wrapper,
+and `WorldModelPolicy` never reads `PlanConfig.history_len`. So upstream LeWM + CEM, which our
+baseline reproduces bitwise, plans from z_t alone: `LeWM.rollout` takes its context length from
+`info["pixels"].size(2)` = 1 and builds the predictor's 3-latent window from predicted latents.
+The planner is also consulted only every 5 blocks (25 env steps), so it never sees the frames 5
+and 10 steps back. §2 instead conditions π_φ and Q on h = 3 real latents and the 2 action
+blocks between them ("State for SAC" in Decisions), which is what dataset windows give in
+training. The code is generic in the history length (`rollout_latents` matches `LeWM.rollout`
+for 1 and 3 context frames), so this changes configs and evaluation, not the algorithms.
+
+**Options.**
+1. *h = 1 for the agent.* π_φ and Q see z_t only, in training and at evaluation; imagined
+   rollouts still grow the predictor's window from predicted latents, as upstream planning
+   does. Every method sees the same information as the baseline, and evaluation stays
+   upstream's. The agent cannot read the agent's velocity from one frame.
+2. *h = 3 everywhere.* Add a wrapper that keeps the frames 5 and 10 steps back and the executed
+   action blocks, for every method including the baseline. Matches §2, but the baseline no
+   longer reproduces upstream and must be re-checked against LeWM's 96%.
+3. *h = 3 in training, padded at evaluation* (z_t repeated, zero action blocks, as `data`
+   pads at episode starts). No new wrapper, but π_φ and Q see histories at test time they
+   never saw in training.
+
+Blocks the SAC state size (step 3) and the guided planner's decision states (step 4).

@@ -27,4 +27,5 @@ class DecisionState:
     @property
     def latents(self) -> torch.Tensor:
         """z_t, the newest latent. Shape (B, D)."""
-        raise NotImplementedError
+        newest_latents = self.latent_history[:, -1]  # z_t, (B, D)
+        return newest_latents

@@ -10,6 +10,7 @@ import dataclasses
 import torch
 from stable_worldmodel.wm import lewm
 
+from pgcem import world_model as world_model_lib
 from pgcem.environments.base import decision_state as base_decision_state
 from pgcem.environments.pusht import obs
 
@@ -35,7 +36,13 @@ class PushTDecisionState(base_decision_state.DecisionState):
         Returns:
             The decision state.
         """
-        raise NotImplementedError
+        decision_state = cls._encode(
+            world_model=world_model,
+            pixels=observation.pixels,
+            action_history=action_history,
+            goal_pixels=observation.goal_pixels,
+        )
+        return decision_state
 
     @classmethod
     def from_dataset_rows(
@@ -56,4 +63,46 @@ class PushTDecisionState(base_decision_state.DecisionState):
         Returns:
             The decision states.
         """
-        raise NotImplementedError
+        decision_state = cls._encode(
+            world_model=world_model,
+            pixels=pixels,
+            action_history=actions,
+            goal_pixels=goal_pixels,
+        )
+        return decision_state
+
+    @classmethod
+    def _encode(
+        cls,
+        world_model: lewm.LeWM,
+        pixels: torch.Tensor,
+        action_history: torch.Tensor,
+        goal_pixels: torch.Tensor,
+    ) -> PushTDecisionState:
+        """Encode frames and the goal image into latents.
+
+        Args:
+            world_model: The frozen LeWM.
+            pixels: o_{t−h+1:t}. Shape (B, h, 3, 224, 224).
+            action_history: a_{t−h+1:t−1}. Shape (B, h − 1, A).
+            goal_pixels: o_g. Shape (B, 1, 3, 224, 224).
+
+        Returns:
+            The decision state.
+
+        Raises:
+            ValueError: If there is not one action block fewer than frames.
+        """
+        if action_history.shape[1] != pixels.shape[1] - 1:
+            raise ValueError(
+                f"{pixels.shape[1]} frames need {pixels.shape[1] - 1} action blocks between "
+                f"them, got {action_history.shape[1]}."
+            )
+        latent_history = world_model_lib.encode_observations(world_model, pixels)  # (B, h, D)
+        goal_latents = world_model_lib.encode_observations(world_model, goal_pixels)[:, -1]
+        decision_state = cls(
+            latent_history=latent_history,
+            action_history=action_history.to(latent_history),
+            goal_latents=goal_latents,  # z_g, (B, D)
+        )
+        return decision_state

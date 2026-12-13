@@ -71,7 +71,8 @@ def encode_observations(world_model: lewm.LeWM, pixels: torch.Tensor) -> torch.T
     Returns:
         z for each frame. Shape (B, T, D).
     """
-    raise NotImplementedError
+    latents = world_model.encode({"pixels": pixels})["emb"]  # z, (B, T, D)
+    return latents
 
 
 def predict_next_latents(
@@ -89,7 +90,10 @@ def predict_next_latents(
     Returns:
         ẑ_{t+1}. Shape (B, D).
     """
-    raise NotImplementedError
+    action_embeddings = world_model.action_encoder(action_history)  # (B, h, action embedding)
+    predicted_latents = world_model.predict(latent_history, action_embeddings)  # (B, h, D)
+    next_latents = predicted_latents[:, -1]  # ẑ_{t+1}, (B, D)
+    return next_latents
 
 
 def rollout_latents(
@@ -110,4 +114,28 @@ def rollout_latents(
     Returns:
         ẑ_{t+1:t+H} for each candidate. Shape (B, N, H, D).
     """
-    raise NotImplementedError
+    batch_size, num_candidates, horizon, action_dim = planned_actions.shape  # B, N, H, A
+    latent_history = decision_states.latent_history  # z_{t−h+1:t}, (B, h, D)
+    context_size = latent_history.shape[1]  # h at this decision
+    max_history_size = world_model.predictor.num_frames  # the predictor's context, as rollout
+
+    # Flatten candidates into the batch, prepend each environment's past action blocks.
+    latents = latent_history.unsqueeze(1).expand(-1, num_candidates, -1, -1)
+    latents = latents.reshape(batch_size * num_candidates, context_size, -1)  # (BN, h, D)
+    past_actions = decision_states.action_history.unsqueeze(1).expand(
+        -1, num_candidates, -1, -1
+    )  # a_{t−h+1:t−1}, (B, N, h − 1, A)
+    actions = torch.cat([past_actions, planned_actions], dim=2)  # (B, N, h − 1 + H, A)
+    actions = actions.reshape(batch_size * num_candidates, -1, action_dim)
+    action_embeddings = world_model.action_encoder(actions)  # one per block, as rollout
+
+    latent_sequence = list(latents.unbind(dim=1))  # z_{t−h+1}, ..., z_t; then predictions
+    for k in range(horizon):
+        first = max(0, context_size + k - max_history_size)  # truncate to the predictor's h
+        window = torch.stack(latent_sequence[first:], dim=1)
+        window_actions = action_embeddings[:, first : context_size + k]
+        latent_sequence.append(world_model.predict(window, window_actions)[:, -1])
+
+    predicted_latents = torch.stack(latent_sequence[context_size:], dim=1)  # (BN, H, D)
+    predicted_latents = predicted_latents.reshape(batch_size, num_candidates, horizon, -1)
+    return predicted_latents
