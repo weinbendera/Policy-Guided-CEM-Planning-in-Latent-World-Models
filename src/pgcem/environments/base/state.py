@@ -36,3 +36,17 @@ class State(abc.ABC):
         Returns:
             Success flags. Shape (B,), bool.
         """
+
+    @abc.abstractmethod
+    def goal_errors(self, goal: State) -> np.ndarray:
+        """How far each state is from its goal, in units of the success test's tolerances.
+
+        0 is the goal itself; the success test's thresholds sit at about 1. Comparable across
+        states of one task, so plans can be ranked by their real outcome.
+
+        Args:
+            goal: The goal states.
+
+        Returns:
+            Goal errors. Shape (B,).
+        """

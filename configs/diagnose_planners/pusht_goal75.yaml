@@ -1,0 +1,66 @@
+# Planner diagnostic at 75-step goals: not a reported result (scripts/diagnose_planners.py,
+# pgcem.evaluation.diagnostics; findings in docs/handoff.md). The three goal-distance configs
+# differ only in evaluation.goal_offset_steps.
+
+hydra:
+  run:
+    dir: outputs/diagnose_planners/${hydra:job.config_name}/${now:%Y-%m-%d_%H-%M-%S}_${oc.env:SLURM_JOB_ID,local}  # job id: parallel jobs never share a directory
+  job:
+    chdir: false
+
+seed: 1  # the evaluation's seed 1, so the starts are seed 1's test episodes
+device: cuda
+
+world_model:
+  checkpoint: quentinll/lewm-pusht  # downloads to $STABLEWM_HOME/checkpoints/ on first use
+  history_size: 3  # h, LeWM predictor context
+  image_size: 224  # LeWM ViT input
+
+environment:
+  name: pusht  # key in pgcem.environments
+
+dataset:
+  name: pusht_expert_train
+  cache_dir: null  # null = stable-worldmodel default ($STABLEWM_HOME)
+  keys_to_cache: [action, proprio, state]  # as the evaluation
+  split:  # by episode; identical to the evaluation configs
+    seed: 0
+    validation_fraction: 0.05
+    test_fraction: 0.05
+
+evaluation:
+  num_starts: 50  # as the evaluation's 50 episodes
+  episode_split: test  # held-out episodes, as the reported results
+  goal_offset_steps: 75  # 25 | 50 | 75, as the evaluation
+
+planning:
+  horizon: 5  # H, action blocks, upstream
+  action_block: 5  # frameskip: env steps per block, upstream
+
+cem:  # every CEM run uses the evaluation's settings
+  num_samples: 300  # N, upstream
+  num_elites: 30  # K, upstream
+  num_iterations: 30  # I, upstream
+  initial_action_std: 1.0  # σ₀, upstream
+  context_size: 1  # latents the predictor starts each plan from, as upstream's planner
+  num_policy_samples: 15  # N_π for proposals-only CEM, as the evaluation
+
+agents:  # both trained agents (docs/algorithms.md, open question 1)
+  - name: max
+    run_directory: outputs/train_sac/pusht/2026-12-04_01-41-10_307352  # c = max (job 307352)
+    checkpoint: checkpoint_final.pt  # as the evaluation
+    discount: 0.99  # γ; equals sac.discount in configs/train_sac/pusht.yaml
+  - name: q99
+    run_directory: outputs/train_sac/pusht_action_scale_q99/2026-12-04_02-03-38_307468  # c = q99 (job 307468)
+    checkpoint: checkpoint_final.pt
+    discount: 0.99  # γ; equals sac.discount in configs/train_sac/pusht_action_scale_q99.yaml
+
+diagnostic:
+  num_gaussian_plans: 64  # plans from CEM's first-iteration Gaussian
+  num_final_candidates: 64  # last-iteration candidates kept from a CEM run
+  num_proposal_plans: 16  # policy proposals per agent (the first N_π also seed proposals-only CEM)
+  critic_final_agent: q99  # the agent whose critic-scored CEM also keeps its last candidates
+  terminal_weights: [0.1, 0.3]  # λ in Σ γ^k r + λ γ^H min(Q₁, Q₂), tested in the summary
+  chunk_size: 100  # plans per world-model call
+  plans_per_job: 16  # plans per simulator job
+  num_simulator_workers: 16  # simulator processes; request as many CPUs (sbatch -c 16)

@@ -26,6 +26,9 @@
   there, with the user, before coding it.
 - Symbols: `docs/notation.md` (every symbol, its meaning and its code name, plus upstream names
   that clash). Add a row in the same change when you introduce a symbol.
+- Status, results, diagnosed problems and next experiments (start here when picking the project
+  up): `docs/handoff.md`. Evidence for an open question goes there; the question itself goes in
+  `docs/algorithms.md`.
 - Setup, data download and how LeWM plans: `README.md`.
 
 ## Layout
@@ -33,10 +36,12 @@ Follows `.agents/rules/rl-research-repo-structure.md`. In this repo:
 - The package is `pgcem` (`src/pgcem/`); never put our code in `lewm/`. Implementations:
   `environments/pusht/`, `agents/sac/`, `training/sac/`. `world_model.py` (the frozen LeWM),
   `data.py` and `runs.py` are shared by everything.
-- Entry points: `scripts/train_sac.py`, `scripts/eval_planner.py`. Configs:
-  `configs/train_sac/pusht.yaml` and `configs/eval_planner/pusht_<method>[_goal50|_goal75].yaml`
-  (reported results, on the test split), plus `pusht_baseline_upstream.yaml` (upstream's
-  protocol, only to check the baseline against the paper).
+- Entry points: `scripts/train_sac.py`, `scripts/eval_planner.py`,
+  `scripts/diagnose_planners.py`. Configs: `configs/train_sac/pusht.yaml` and
+  `configs/eval_planner/pusht_<method>[_goal50|_goal75].yaml` (reported results, on the test
+  split), plus `pusht_baseline_upstream.yaml` (upstream's protocol, only to check the baseline
+  against the paper), and `configs/diagnose_planners/pusht_goal<25|50|75>.yaml` (the planner
+  diagnostic behind `docs/handoff.md`; not a reported result).
 - Run outputs: `outputs/<script>/<experiment>/<YYYY-MM-DD_HH-MM-SS>_<Slurm job id>/` (gitignored); report
   figures: `figures/<name>.pdf`; notebook outputs are stripped on commit by nbstripout.
 - Slurm: `slurm/gpu.sbatch`. Researchers here have different ROSIE accounts, which come from

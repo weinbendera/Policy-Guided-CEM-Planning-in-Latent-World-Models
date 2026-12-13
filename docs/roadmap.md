@@ -6,8 +6,8 @@ with a check that must pass before the next one starts.
 
 Ground rules:
 - The method's design questions are decided: see "Decisions" in `docs/algorithms.md`. A new
-  question is the user's call: add it under "Open questions" there with its evidence, ask, and
-  never pick a value silently. A `???` left in `configs/` says in its comment how to set it.
+  question is the user's call: add it under "Open questions" there, put its evidence in
+  `docs/handoff.md`, ask, and never pick a value silently. A `???` left in `configs/` says in its comment how to set it.
 - Keep `ruff` clean, follow `.agents/rules/research-coding-style.md`, and commit each step on a
   branch.
 - Pytest is not a dependency yet. If a step needs unit tests (the equations are good

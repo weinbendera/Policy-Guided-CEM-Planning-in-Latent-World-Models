@@ -9,8 +9,9 @@ LeWM plans (latent size, action blocks and scaling, evaluation protocol) are in 
 - Equation numbers are stable: append new ones, never renumber.
 - When the method changes, update this file in the same change. A local departure that doesn't
   change the method gets a `# DEVIATION:` comment in code instead.
-- A new question about the method goes under "Open questions" at the end, with its evidence,
-  for the user to decide. Once decided, it moves into the text above and into "Decisions".
+- A new question about the method goes under "Open questions" at the end, stated as the decision
+  and its options, for the user to decide; its evidence goes in `docs/handoff.md`. Once decided,
+  it moves into the text above and into "Decisions".
 
 ## 1. Baseline: LeWM + CEM (upstream, unmodified)
 
@@ -160,47 +161,19 @@ Hansen et al. (2024), paper and official code.
 
 ## Open questions
 
-**Action scale c: the maximum lets SAC exploit the world model (found 2026-12-04).** With
-c = max |z-scored action| = 9.836 (an outlier: the 99.9th percentile is 4.3, the 99th 3.0), the
-policy of the main run (`configs/train_sac/pusht.yaml`, job 307352) saturates at ±c by iteration
-200: median |a| = 9.8 with 79% of action dimensions above 9, against an expert median of 0.56.
-LeWM rates those out-of-data blocks better than the expert's (predicted Eq. 3 reward 69.6 vs
-37.6 on validation states, 25-step goals) because its predicted latents shrink toward the origin
-(|ẑ| 9.1 vs 13.9 for real frames), which lowers d(ẑ, z_g) for any goal. Imagined reward rises
-while the agent, acting alone in the real environment, leaves the arena (validation success
-0–5%, position error ~1600). Options:
+Each changes the method, so each needs a decision before it is coded. The evidence and the
+results behind them are in `docs/handoff.md`.
 
-1. Keep c = max (as decided above) and report the exploitation.
-2. c = the 99th percentile of |z-scored action| (3.011): still covers almost all of the data,
-   without the outlier. Run as `configs/train_sac/pusht_action_scale_q99.yaml` (job 307468),
-   evaluated with the `pusht_<method>_q99*.yaml` configs, so both are ready to compare.
-3. Keep c and penalize out-of-data actions or latents (a method change not yet specified).
-
-More evidence (256 training starts, the policy rolled 100 blocks through LeWM; diagnostic, not
-a reported result). At iteration 300 the c = max agent collapses the predicted latent in one
-block (|ẑ| 5.9; reward +92 on the first block, then ≈ 0, goal distance frozen at ≈ 221 from
-≈ 296). The c = q99 agent at iteration 200 keeps realistic latents (|ẑ| ≈ 12), closes the
-distance over its 10 trained blocks (296 → 260) and drifts back beyond them (312 at 100). In
-both, min(Q₁, Q₂) at the start underestimates the 100-block discounted return by ≈ 100
-(clipped double-Q bias compounding over γ = 0.99's horizon of ~100 blocks) but ranks starts
-like it (correlation 0.97 and 0.77), and only the ranking enters CEM's selection by J.
-
-Evaluation of both final agents (test split, 5 seeds × 50 episodes, N = 300, N_π = 15;
-`notebooks/results.ipynb`). Success rate at 25 / 50 / 75-step goals:
-
-| Method | c = max (9.836) | c = q99 (3.011) |
-|---|---|---|
-| LeWM + CEM (no agent) | 0.876 / 0.444 / 0.188 | same |
-| LeWM + SAC | 0.020 / 0.004 / 0.000 | 0.108 / 0.028 / 0.012 |
-| Proposals only | 0.504 / 0.160 / 0.088 | 0.812 / 0.400 / 0.232 |
-| Critic only | 0.152 / 0.048 / 0.008 | 0.240 / 0.116 / 0.060 |
-| SAC-guided CEM | 0.088 / 0.036 / 0.012 | 0.224 / 0.136 / 0.072 |
-
-The q99 agent beats c = max in every method at every goal distance. No agent-based method beats
-the baseline (paired t-test over seeds, p ≤ 0.02 for every one below it), except q99 proposals
-only at 75-step goals, which is above it but not significantly (0.232 vs 0.188, p = 0.13).
-Scoring by J (critic only, guided) costs far more than proposing does (proposals only), with
-both agents. This raises a second question: whether J's terminal term γ^H min(Q₁, Q₂) should
-be weighted or normalized against the reward sum. In training, mean |Q| is ≈ 50 (c = max) to
-≈ 200 (q99), biased by ≈ 100, while the imagined reward is ≈ 9 per block. That would be a method
-change, and it is not yet specified.
+1. **Action scale c (Eq. 4).** c = max |z-scored action| (9.836, as decided above) lets SAC
+   exploit LeWM with out-of-data actions; c = q99 (3.011) does better in every method at every
+   goal distance. Options: keep c = max and report the exploitation; c = q99
+   (`configs/train_sac/pusht_action_scale_q99.yaml`); keep c and penalize out-of-data actions or
+   latents (not yet specified).
+2. **Reward for SAC and critic scoring (Eqs. 3 and 10).** Eq. 3 telescopes, so the critic learns
+   V(s) ≈ d(s, z_g), and in Eq. 10 the terminal term cancels most of the plan's own progress.
+   Weighting or normalizing the terminal term does not help. Options, each needing retraining:
+   r_t = −d(z_{t+1}, z_g), scaled; a lower γ (0.9–0.95); both.
+3. **Clipping actions in every planner.** At 50- and 75-step goals CEM's own plans leave the
+   data's action range, and LeWM over-predicts their progress. Option: clip CEM's candidates and
+   the policy's actions to ±3.0 (z-scored, the data's q99). This changes the baseline too, so it
+   would be a variant of every method.

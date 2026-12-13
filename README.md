@@ -37,10 +37,12 @@ lewm/                 Code from the LeWM paper's repository, unmodified (MIT)
   LICENSE
 docs/
   algorithms.md       The method: numbered equations, pseudocode, open questions
+  handoff.md          Status, results, what's wrong and what to try next: start here
   notation.md         Every symbol, what it means and its name in code
   roadmap.md          Implementation order for the stubs, with a check per step
 src/pgcem/            Our library code: SAC agent, guided planner, plotting helpers
-scripts/              Entry points, one per kind of job (train_sac.py, eval_planner.py)
+scripts/              Entry points, one per kind of job (train_sac.py, eval_planner.py,
+                      diagnose_planners.py)
 configs/              One complete config per experiment: configs/<script>/<experiment>.yaml
 notebooks/            Analysis of finished runs (committed without outputs)
 figures/              Figures for the report, saved from code
@@ -177,6 +179,12 @@ videos to `outputs/<script>/<experiment>/<timestamp>_<Slurm job id>/`.
    `cem.num_policy_samples` (30, 75) on the command line.
 4. **Plot.** Run `notebooks/results.ipynb`; it reads `outputs/` and saves the report
    figures to `figures/`.
+5. **Diagnose** (optional, not a reported result): where the planners' plans go wrong,
+   judged against the real simulator, one config per goal distance. It writes
+   `plans.npz`, `summary.json` and `report.txt`; the findings are in `docs/handoff.md`.
+   ```bash
+   sbatch -J diagnose_goal25 -c 16 slurm/gpu.sbatch scripts/diagnose_planners.py --config-name=pusht_goal25
+   ```
 
 ## How LeWM plans
 

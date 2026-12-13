@@ -113,3 +113,19 @@ class PushTState(base_state.State):
             self.angle_errors(goal) < ANGLE_TOLERANCE
         )
         return is_success
+
+    def goal_errors(self, goal: base_state.State) -> np.ndarray:
+        """Position error / 20 + angle error / (π/9): each term is 1 at its success threshold.
+
+        Args:
+            goal: Goal states, a `PushTState`.
+
+        Returns:
+            Goal errors. Shape (B,).
+        """
+        assert isinstance(goal, PushTState)
+        goal_errors = (
+            self.position_errors(goal) / POSITION_TOLERANCE
+            + self.angle_errors(goal) / ANGLE_TOLERANCE
+        )
+        return goal_errors

@@ -5,6 +5,7 @@ from __future__ import annotations
 import abc
 from typing import Any
 
+import numpy as np
 import stable_worldmodel as swm
 import torch
 from stable_worldmodel.wm import lewm
@@ -67,6 +68,35 @@ class Environment(abc.ABC):
     @abc.abstractmethod
     def metrics(self) -> base_metrics.EpisodeMetrics:
         """How this task scores finished episodes, for validation and test alike."""
+
+    @abc.abstractmethod
+    def simulate_plans(
+        self,
+        start_state: np.ndarray,
+        goal_state: np.ndarray,
+        primitive_actions: np.ndarray,
+        frame_interval: int,
+        image_size: int,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Execute plans open loop in the real simulator, each from the same start.
+
+        Every plan starts from `start_state`, reset as evaluation resets an episode, so plans
+        don't interact. Frames are rendered as the evaluation world renders them. With T = 0 a
+        plan only renders its start.
+
+        Args:
+            start_state: The start, in the dataset's `state` layout. Shape (state_dim,).
+            goal_state: The goal, in the same layout. Shape (state_dim,).
+            primitive_actions: Environment actions (not z-scored) of each plan.
+                Shape (P, T, primitive action dim).
+            frame_interval: Render a frame after every this many steps (one action block).
+            image_size: Frame side in pixels, the world model's input size.
+
+        Returns:
+            The frame at the start and after each interval, shape (P, 1 + T // frame_interval,
+            image_size, image_size, 3), uint8; and each plan's final state, shape
+            (P, state_dim).
+        """
 
     @abc.abstractmethod
     def evaluation_callables(self) -> list[dict[str, Any]]:

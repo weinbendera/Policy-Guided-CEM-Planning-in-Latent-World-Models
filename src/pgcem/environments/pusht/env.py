@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import gymnasium as gym
+import numpy as np
 import stable_worldmodel as swm
 import torch
 from stable_worldmodel.wm import lewm
@@ -74,6 +76,45 @@ class PushTEnvironment(base_env.Environment):
     def metrics(self) -> pusht_metrics.PushTEpisodeMetrics:
         """`PushTEpisodeMetrics`."""
         return pusht_metrics.PushTEpisodeMetrics()
+
+    def simulate_plans(
+        self,
+        start_state: np.ndarray,
+        goal_state: np.ndarray,
+        primitive_actions: np.ndarray,
+        frame_interval: int,
+        image_size: int,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Execute plans open loop in `swm/PushT-v1`, reset to the start as evaluation does.
+
+        Args:
+            start_state: The start, [agent x, y, block x, y, angle, agent v_x, v_y]. Shape (7,).
+            goal_state: The goal, in the same layout. Shape (7,).
+            primitive_actions: Each plan's actions, in the env's units (relative target
+                offsets, not z-scored). Shape (P, T, 2).
+            frame_interval: Render a frame after every this many steps.
+            image_size: Frame side in pixels (the env's render resolution).
+
+        Returns:
+            The frame at the start and after each interval, shape (P, 1 + T // frame_interval,
+            image_size, image_size, 3), uint8; and each plan's final state, shape (P, 7).
+        """
+        simulator = gym.make(self.gym_id, resolution=image_size).unwrapped
+        reset_options = {"state": start_state, "goal_state": goal_state}
+        frames, final_states = [], []
+        for plan_actions in primitive_actions:
+            observation, _ = simulator.reset(seed=0, options=reset_options)
+            plan_frames = [simulator.render()]
+            for step, action in enumerate(plan_actions):
+                observation, *_ = simulator.step(np.asarray(action, dtype=np.float32))
+                if (step + 1) % frame_interval == 0:
+                    plan_frames.append(simulator.render())
+            frames.append(np.stack(plan_frames))
+            final_states.append(np.asarray(observation["state"], dtype=np.float64))
+        simulator.close()
+        frames = np.stack(frames)  # (P, 1 + T // frame_interval, H, W, 3)
+        final_states = np.stack(final_states)  # (P, 7)
+        return frames, final_states
 
     def evaluation_callables(self) -> list[dict[str, Any]]:
         """Upstream's resets: `_set_state` from `state`, `_set_goal_state` from `goal_state`."""
