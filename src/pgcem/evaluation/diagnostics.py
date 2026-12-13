@@ -696,6 +696,7 @@ def run_diagnostic(
         set_labels=set_labels,
         agent_names=[diagnosed.name for diagnosed in diagnosed_agents],
         discounts={diagnosed.name: diagnosed.discount for diagnosed in diagnosed_agents},
+        reward_kinds={diagnosed.name: diagnosed.reward_kind for diagnosed in diagnosed_agents},
         horizon=horizon,
         terminal_weights=terminal_weights,
         start_goal_distances=start_goal_distances,
@@ -738,6 +739,7 @@ def summarize(
     set_labels: np.ndarray,
     agent_names: list[str],
     discounts: dict[str, float],
+    reward_kinds: dict[str, str],
     horizon: int,
     terminal_weights: list[float],
     start_goal_distances: np.ndarray,
@@ -755,6 +757,7 @@ def summarize(
         set_labels: Each plan's set. Shape (M,).
         agent_names: The diagnosed agents.
         discounts: γ of each agent.
+        reward_kinds: Each agent's reward, `progress` (Eq. 3) or `distance` (Eq. 11).
         horizon: H.
         terminal_weights: Weights λ for the score Σ γ^k r + λ γ^H min(Q₁, Q₂).
         start_goal_distances: d(z_t, z_g). Shape (B,).
@@ -838,10 +841,16 @@ def summarize(
                 slopes.append(fit.slope)
                 determinations.append(fit.rvalue**2)
         slope = float(np.median(slopes))
+        # With Eq. 3, J = d(z_t, z_g) − d(ẑ_H, z_g) + γ^H Q, so J weighs the end distance by
+        # 1 − γ^H·slope (the baseline's −C weighs it by 1). Eq. 11 has no such closed form.
+        if reward_kinds[name] == "progress":
+            effective_weight = 1 - discount_to_horizon * slope
+        else:
+            effective_weight = float("nan")
         critic[name] = {
             "median_slope_q_vs_end_distance": slope,
             "median_r_squared": float(np.median(determinations)),
-            "effective_weight_on_end_distance": 1 - discount_to_horizon * slope,
+            "effective_weight_on_end_distance": effective_weight,
         }
 
     real_costs_pool = records["real_costs"][:, is_pool].ravel()
@@ -928,11 +937,16 @@ def format_report(summary: dict) -> str:
     )
     lines += ["", "3. Critic: min(Q₁, Q₂) at a plan's end against d(ẑ_H, z_g), within a start"]
     for name, row in summary["critic"].items():
-        lines.append(
+        line = (
             f"{name}: median slope {row['median_slope_q_vs_end_distance']:+.3f}"
-            f" (R² {row['median_r_squared']:.2f}); J's weight on the end distance"
-            f" 1 − γ^H·slope = {row['effective_weight_on_end_distance']:+.3f} (baseline: 1)"
+            f" (R² {row['median_r_squared']:.2f})"
         )
+        if not np.isnan(row["effective_weight_on_end_distance"]):
+            line += (
+                "; J's weight on the end distance"
+                f" 1 − γ^H·slope = {row['effective_weight_on_end_distance']:+.3f} (baseline: 1)"
+            )
+        lines.append(line)
     latent = summary["latent_cost_vs_task"]
     correlation = latent["spearman_real_cost_goal_error_pool"]
     lines += [
