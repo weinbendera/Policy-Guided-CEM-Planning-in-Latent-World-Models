@@ -201,3 +201,43 @@ p-value is against LeWM + CEM with the same N (E3).
 | Profile of one T4 update | ≈ 554 CUDA kernels, 8.5 ms of GPU time in 19 ms |
 | `dgxh100` (H100) nodes | The project `.venv`'s interpreter path doesn't exist there |
 | Start states per iteration, 512 frames: read + transform + encode vs cached latents | 44 s vs 0.14 ms |
+
+## E9. Action clipping in CEM
+
+- **Purpose:** test whether keeping CEM inside the data's action range (E7's second finding)
+  helps, for the baseline and the q99 agent's CEM methods. No retraining.
+- **Date, configs, jobs:** started 2026-12-12.
+  `configs/eval_planner/pusht_baseline_clip[_goal50|_goal75].yaml` and
+  `pusht_{proposals_only,critic_only,guided_cem}_q99_clip[_goal50|_goal75].yaml`: their
+  unclipped configs with `cem.action_clip: 3.011`. Seeds 1–5; jobs 311668–311727.
+- **Results:** pending.
+
+## E10. SAC with the distance reward (Eq. 11)
+
+- **Purpose:** test the fix for E7's main finding. With Eq. 11 the critic's value should fall as
+  a plan ends farther from the goal, so J ranks plans at least as well as −C.
+- **Training, started 2026-12-12:**
+  - `configs/train_sac/pusht_reward_distance_gamma090.yaml` (job 311666,
+    `outputs/train_sac/pusht_reward_distance_gamma090/2026-12-12_22-10-07_311666`).
+  - `pusht_reward_distance_gamma095.yaml` (job 311667,
+    `outputs/train_sac/pusht_reward_distance_gamma095/2026-12-12_22-10-07_311667`).
+  - Both on one V100 each (`dgx` partition).
+  - Identical to E4's q99 agent except the reward (Eq. 11, s = 270) and γ (0.9 or 0.95).
+- **Evaluation:** `configs/eval_planner/pusht_<method>_dist{090,095}[_goal50|_goal75].yaml`,
+  every method, seeds 1–5, `checkpoint_best.pt`. The 120 jobs are in 311778–311977,
+  interleaved with E11's, and start when their training succeeds.
+- **Diagnostic:** `configs/diagnose_planners/pusht_goal{25,50,75}_reward_distance.yaml`, the q99
+  agent and both new agents (jobs 311978–311980).
+- **Results:** pending.
+
+## E11. Low-compute CEM
+
+- **Purpose:** test where policy proposals should help most, with too few samples or
+  iterations for CEM alone. E6 swept only the c = max agent.
+- **Configs:** the 25-step configs with `cem.num_samples` = 75 or 150 (I = 30), or
+  `cem.num_iterations` = 5 or 10 (N = 300). Seeds 1–5.
+- **Runs:**
+  - The baseline: I only, since E3 has N.
+  - The q99 agent's proposals only and guided CEM: jobs 311728–311777.
+  - Both distance-reward agents: within 311778–311977, after their training.
+- **Results:** pending.
