@@ -76,11 +76,12 @@ def load_runs(root: pathlib.Path) -> list[RunResult]:
 
 
 def runs_frame(runs: list[RunResult]) -> pd.DataFrame:
-    """One row per run: method, agent, goal offset, seed, N, N_π, I, clipping, split and metrics.
+    """One row per run: method, agent, goal offset, seed, the planner's settings, split, metrics.
 
     `agent` is the training experiment the run's agent came from (the parent folder of its
     `sac.run_directory`, e.g. `pusht`), or `none` for the baseline. `is_action_clipped` is whether
-    CEM clamped its candidates to ±a_clip.
+    CEM clamped its candidates to ±a_clip. Planner settings are 0 for SAC alone, which doesn't
+    plan.
 
     Args:
         runs: From `load_runs`.
@@ -109,6 +110,9 @@ def runs_frame(runs: list[RunResult]) -> pd.DataFrame:
                 "num_samples": config.cem.num_samples if uses_planner else 0,  # N
                 "num_policy_samples": config.cem.num_policy_samples if uses_planner else 0,
                 "num_iterations": config.cem.num_iterations if uses_planner else 0,  # I
+                "num_elites": config.cem.num_elites if uses_planner else 0,  # K
+                "horizon": config.planning.horizon if uses_planner else 0,  # H
+                "receding_horizon": config.planning.receding_horizon if uses_planner else 0,
                 "is_action_clipped": uses_planner and is_action_clipped,
                 "success_rate": run.metrics["success_rate"],
                 "planning_seconds_per_decision": run.metrics["planning_seconds_per_decision"],
@@ -122,10 +126,10 @@ def runs_frame(runs: list[RunResult]) -> pd.DataFrame:
 def success_rate_table(runs: list[RunResult]) -> pd.DataFrame:
     """Success rate per method as mean ± 95% CI over seeds, with p-values against the baseline.
 
-    One row per configuration: goal offset, method, agent, N, N_π, I and clipping (so sweep runs
-    and variants get their own rows). The p-value is a paired t-test by seed against the
-    unclipped baseline at the same goal offset, N and I, over the seeds both have. Only runs on
-    the test split count.
+    One row per configuration: goal offset, method, agent, N, N_π, I, K, H, blocks executed per
+    plan and clipping (so sweep runs and variants get their own rows). The p-value is a
+    paired t-test by seed against the unclipped baseline at the same goal offset, N, I, K, H and
+    blocks executed, over the seeds both have. Only runs on the test split count.
 
     Args:
         runs: Evaluation runs, several seeds per method.
@@ -142,6 +146,9 @@ def success_rate_table(runs: list[RunResult]) -> pd.DataFrame:
         "num_samples",
         "num_policy_samples",
         "num_iterations",
+        "num_elites",
+        "horizon",
+        "receding_horizon",
         "is_action_clipped",
     ]
     rows = []
@@ -152,19 +159,29 @@ def success_rate_table(runs: list[RunResult]) -> pd.DataFrame:
         num_samples,
         num_policy_samples,
         num_iterations,
+        num_elites,
+        horizon,
+        receding_horizon,
         is_action_clipped,
     ), group in frame.groupby(keys):
         by_seed = group.groupby("seed").success_rate.mean()
         mean, half_width = statistics.confidence_interval_95(by_seed.to_numpy())
         # SAC alone doesn't plan: compare it with the baseline's reported configuration.
-        baseline_num_samples = num_samples if method != "sac_only" else 300  # N
-        baseline_num_iterations = num_iterations if method != "sac_only" else 30  # I
+        is_agent_alone = method == "sac_only"
+        baseline_num_samples = 300 if is_agent_alone else num_samples  # N
+        baseline_num_iterations = 30 if is_agent_alone else num_iterations  # I
+        baseline_num_elites = 30 if is_agent_alone else num_elites  # K
+        baseline_horizon = 5 if is_agent_alone else horizon  # H
+        baseline_receding_horizon = 5 if is_agent_alone else receding_horizon
         baseline = (
             frame[
                 (frame.method == "baseline")
                 & (frame.goal_offset_steps == goal_offset_steps)
                 & (frame.num_samples == baseline_num_samples)
                 & (frame.num_iterations == baseline_num_iterations)
+                & (frame.num_elites == baseline_num_elites)
+                & (frame.horizon == baseline_horizon)
+                & (frame.receding_horizon == baseline_receding_horizon)
                 & ~frame.is_action_clipped
             ]
             .groupby("seed")
@@ -188,6 +205,9 @@ def success_rate_table(runs: list[RunResult]) -> pd.DataFrame:
                 "num_samples": num_samples,
                 "num_policy_samples": num_policy_samples,
                 "num_iterations": num_iterations,
+                "num_elites": num_elites,
+                "horizon": horizon,
+                "receding_horizon": receding_horizon,
                 "is_action_clipped": is_action_clipped,
                 "mean_success_rate": mean,
                 "ci95_half_width": half_width,
@@ -199,14 +219,25 @@ def success_rate_table(runs: list[RunResult]) -> pd.DataFrame:
     table = pd.DataFrame(rows)
     table["method_order"] = table.method.map(METHODS.index)
     table = table.sort_values(
-        ["goal_offset_steps", "agent", "method_order", "num_samples", "num_iterations"]
+        [
+            "goal_offset_steps",
+            "agent",
+            "method_order",
+            "num_samples",
+            "num_policy_samples",
+            "num_iterations",
+            "horizon",
+            "receding_horizon",
+        ]
     ).drop(columns="method_order")
     table = table.reset_index(drop=True)
     return table
 
 
 def main_configurations(table: pd.DataFrame, agent: str) -> pd.DataFrame:
-    """The reported configuration of each method: N = 300, I = 30, N_π ∈ {0, 15}, unclipped.
+    """The reported configuration of each method.
+
+    N = 300, K = 30, I = 30, N_π ∈ {0, 15}, H = 5, all 5 blocks executed, unclipped.
 
     Args:
         table: From `success_rate_table`.
@@ -220,6 +251,9 @@ def main_configurations(table: pd.DataFrame, agent: str) -> pd.DataFrame:
         table.num_samples.isin([0, 300])
         & table.num_policy_samples.isin([0, 15])
         & table.num_iterations.isin([0, 30])
+        & table.num_elites.isin([0, 30])
+        & table.horizon.isin([0, 5])
+        & table.receding_horizon.isin([0, 5])
         & ~table.is_action_clipped
         & table.agent.isin(["none", agent])
     )
@@ -323,8 +357,8 @@ def plot_success_rates(table: pd.DataFrame, agent: str) -> figure.Figure:
 def plot_success_vs_compute(runs: list[RunResult], agent: str) -> figure.Figure:
     """Success rate against imagined rollouts per decision (N × I), one line per method.
 
-    Uses the unclipped 25-step-goal test runs with N_π ∈ {0, 15}; error bars are 95% CIs over
-    seeds.
+    Uses the unclipped 25-step-goal test runs with N_π ∈ {0, 15}, K = 30 (the compute study of E6
+    and E11) and H = 5; error bars are 95% CIs over seeds.
 
     Args:
         runs: Evaluation runs at several CEM budgets.
@@ -339,6 +373,9 @@ def plot_success_vs_compute(runs: list[RunResult], agent: str) -> figure.Figure:
         & frame.agent.isin(["none", agent])
         & (frame.method != "sac_only")
         & frame.num_policy_samples.isin([0, 15])
+        & (frame.num_elites == 30)
+        & (frame.horizon == 5)
+        & (frame.receding_horizon == 5)
         & ~frame.is_action_clipped
         & (frame.goal_offset_steps == frame.goal_offset_steps.min())
     ]
@@ -388,8 +425,8 @@ def plot_success_vs_compute(runs: list[RunResult], agent: str) -> figure.Figure:
 def plot_success_vs_policy_samples(runs: list[RunResult], agent: str) -> figure.Figure:
     """Success rate against N_π, the policy-proposed candidates, for the proposal methods.
 
-    Uses the unclipped 25-step-goal test runs at N = 300 and I = 30; error bars are 95% CIs over
-    seeds.
+    Uses the unclipped 25-step-goal test runs at N = 300, K = 30, I = 30 and H = 5; error bars are
+    95% CIs over seeds.
 
     Args:
         runs: Evaluation runs with several N_π.
@@ -404,6 +441,9 @@ def plot_success_vs_policy_samples(runs: list[RunResult], agent: str) -> figure.
         & frame.agent.isin(["none", agent])
         & (frame.num_samples == 300)
         & (frame.num_iterations == 30)
+        & (frame.num_elites == 30)
+        & (frame.horizon == 5)
+        & (frame.receding_horizon == 5)
         & ~frame.is_action_clipped
         & (frame.goal_offset_steps == frame.goal_offset_steps.min())
         & frame.method.isin(["baseline", "proposals_only", "guided_cem"])
