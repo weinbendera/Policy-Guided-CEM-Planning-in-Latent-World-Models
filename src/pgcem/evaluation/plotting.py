@@ -76,10 +76,11 @@ def load_runs(root: pathlib.Path) -> list[RunResult]:
 
 
 def runs_frame(runs: list[RunResult]) -> pd.DataFrame:
-    """One row per run: method, agent, goal offset, seed, N, N_π, I, split and the metrics.
+    """One row per run: method, agent, goal offset, seed, N, N_π, I, clipping, split and metrics.
 
     `agent` is the training experiment the run's agent came from (the parent folder of its
-    `sac.run_directory`, e.g. `pusht`), or `none` for the baseline.
+    `sac.run_directory`, e.g. `pusht`), or `none` for the baseline. `is_action_clipped` is whether
+    CEM clamped its candidates to ±a_clip.
 
     Args:
         runs: From `load_runs`.
@@ -96,6 +97,8 @@ def runs_frame(runs: list[RunResult]) -> pd.DataFrame:
             if config.sac.run_directory is not None
             else "none"
         )
+        # Runs from before `cem.action_clip` existed (2026-12-12) have no such field: unclipped.
+        is_action_clipped = "action_clip" in config.cem and config.cem.action_clip is not None
         rows.append(
             {
                 "method": config.method,
@@ -106,6 +109,7 @@ def runs_frame(runs: list[RunResult]) -> pd.DataFrame:
                 "num_samples": config.cem.num_samples if uses_planner else 0,  # N
                 "num_policy_samples": config.cem.num_policy_samples if uses_planner else 0,
                 "num_iterations": config.cem.num_iterations if uses_planner else 0,  # I
+                "is_action_clipped": uses_planner and is_action_clipped,
                 "success_rate": run.metrics["success_rate"],
                 "planning_seconds_per_decision": run.metrics["planning_seconds_per_decision"],
                 "run_directory": str(run.run_directory),
@@ -118,10 +122,10 @@ def runs_frame(runs: list[RunResult]) -> pd.DataFrame:
 def success_rate_table(runs: list[RunResult]) -> pd.DataFrame:
     """Success rate per method as mean ± 95% CI over seeds, with p-values against the baseline.
 
-    One row per configuration: goal offset, method, agent, N and N_π (so compute-sweep runs and
-    agent variants get their own rows). The p-value is a paired t-test by seed against the
-    baseline at the same goal offset and N, over the seeds both have. Only runs on the test split
-    count.
+    One row per configuration: goal offset, method, agent, N, N_π, I and clipping (so sweep runs
+    and variants get their own rows). The p-value is a paired t-test by seed against the
+    unclipped baseline at the same goal offset, N and I, over the seeds both have. Only runs on
+    the test split count.
 
     Args:
         runs: Evaluation runs, several seeds per method.
@@ -131,27 +135,46 @@ def success_rate_table(runs: list[RunResult]) -> pd.DataFrame:
     """
     frame = runs_frame(runs)
     frame = frame[frame.episode_split == "test"]
-    keys = ["goal_offset_steps", "method", "agent", "num_samples", "num_policy_samples"]
+    keys = [
+        "goal_offset_steps",
+        "method",
+        "agent",
+        "num_samples",
+        "num_policy_samples",
+        "num_iterations",
+        "is_action_clipped",
+    ]
     rows = []
-    for (goal_offset_steps, method, agent, num_samples, num_policy_samples), group in frame.groupby(
-        keys
-    ):
+    for (
+        goal_offset_steps,
+        method,
+        agent,
+        num_samples,
+        num_policy_samples,
+        num_iterations,
+        is_action_clipped,
+    ), group in frame.groupby(keys):
         by_seed = group.groupby("seed").success_rate.mean()
         mean, half_width = statistics.confidence_interval_95(by_seed.to_numpy())
-        baseline_num_samples = num_samples if method != "sac_only" else 300
+        # SAC alone doesn't plan: compare it with the baseline's reported configuration.
+        baseline_num_samples = num_samples if method != "sac_only" else 300  # N
+        baseline_num_iterations = num_iterations if method != "sac_only" else 30  # I
         baseline = (
             frame[
                 (frame.method == "baseline")
                 & (frame.goal_offset_steps == goal_offset_steps)
                 & (frame.num_samples == baseline_num_samples)
+                & (frame.num_iterations == baseline_num_iterations)
+                & ~frame.is_action_clipped
             ]
             .groupby("seed")
             .success_rate.mean()
         )
         shared_seeds = by_seed.index.intersection(baseline.index)
+        is_reference = method == "baseline" and not is_action_clipped
         p_value = (
             float("nan")
-            if method == "baseline"
+            if is_reference
             else statistics.compare_to_baseline(
                 method_values=by_seed[shared_seeds].to_numpy(),
                 baseline_values=baseline[shared_seeds].to_numpy(),
@@ -164,6 +187,8 @@ def success_rate_table(runs: list[RunResult]) -> pd.DataFrame:
                 "agent": agent,
                 "num_samples": num_samples,
                 "num_policy_samples": num_policy_samples,
+                "num_iterations": num_iterations,
+                "is_action_clipped": is_action_clipped,
                 "mean_success_rate": mean,
                 "ci95_half_width": half_width,
                 "num_seeds": len(by_seed),
@@ -173,15 +198,15 @@ def success_rate_table(runs: list[RunResult]) -> pd.DataFrame:
         )
     table = pd.DataFrame(rows)
     table["method_order"] = table.method.map(METHODS.index)
-    table = table.sort_values(["goal_offset_steps", "agent", "method_order", "num_samples"]).drop(
-        columns="method_order"
-    )
+    table = table.sort_values(
+        ["goal_offset_steps", "agent", "method_order", "num_samples", "num_iterations"]
+    ).drop(columns="method_order")
     table = table.reset_index(drop=True)
     return table
 
 
 def main_configurations(table: pd.DataFrame, agent: str) -> pd.DataFrame:
-    """The reported configuration of each method: N = 300 and N_π ∈ {0, 15} (no sweeps).
+    """The reported configuration of each method: N = 300, I = 30, N_π ∈ {0, 15}, unclipped.
 
     Args:
         table: From `success_rate_table`.
@@ -194,6 +219,8 @@ def main_configurations(table: pd.DataFrame, agent: str) -> pd.DataFrame:
     is_main = (
         table.num_samples.isin([0, 300])
         & table.num_policy_samples.isin([0, 15])
+        & table.num_iterations.isin([0, 30])
+        & ~table.is_action_clipped
         & table.agent.isin(["none", agent])
     )
     main_table = table[is_main].reset_index(drop=True)
@@ -296,7 +323,8 @@ def plot_success_rates(table: pd.DataFrame, agent: str) -> figure.Figure:
 def plot_success_vs_compute(runs: list[RunResult], agent: str) -> figure.Figure:
     """Success rate against imagined rollouts per decision (N × I), one line per method.
 
-    Uses the 25-step-goal test runs with N_π ∈ {0, 15}; error bars are 95% CIs over seeds.
+    Uses the unclipped 25-step-goal test runs with N_π ∈ {0, 15}; error bars are 95% CIs over
+    seeds.
 
     Args:
         runs: Evaluation runs at several CEM budgets.
@@ -311,6 +339,7 @@ def plot_success_vs_compute(runs: list[RunResult], agent: str) -> figure.Figure:
         & frame.agent.isin(["none", agent])
         & (frame.method != "sac_only")
         & frame.num_policy_samples.isin([0, 15])
+        & ~frame.is_action_clipped
         & (frame.goal_offset_steps == frame.goal_offset_steps.min())
     ]
     fig = figure.Figure(figsize=(5.5, 3.6), layout="constrained")
@@ -329,6 +358,10 @@ def plot_success_vs_compute(runs: list[RunResult], agent: str) -> figure.Figure:
             rollouts.append(num_samples * num_iterations)  # N × I
             means.append(100 * mean)
             errors.append(100 * half_width)
+        order = np.argsort(rollouts)  # N × I isn't monotonic in (N, I) order
+        rollouts = np.asarray(rollouts)[order]
+        means = np.asarray(means)[order]
+        errors = np.asarray(errors)[order]
         axes.errorbar(
             rollouts,
             means,
@@ -355,7 +388,8 @@ def plot_success_vs_compute(runs: list[RunResult], agent: str) -> figure.Figure:
 def plot_success_vs_policy_samples(runs: list[RunResult], agent: str) -> figure.Figure:
     """Success rate against N_π, the policy-proposed candidates, for the proposal methods.
 
-    Uses the 25-step-goal test runs at N = 300; error bars are 95% CIs over seeds.
+    Uses the unclipped 25-step-goal test runs at N = 300 and I = 30; error bars are 95% CIs over
+    seeds.
 
     Args:
         runs: Evaluation runs with several N_π.
@@ -369,6 +403,8 @@ def plot_success_vs_policy_samples(runs: list[RunResult], agent: str) -> figure.
         (frame.episode_split == "test")
         & frame.agent.isin(["none", agent])
         & (frame.num_samples == 300)
+        & (frame.num_iterations == 30)
+        & ~frame.is_action_clipped
         & (frame.goal_offset_steps == frame.goal_offset_steps.min())
         & frame.method.isin(["baseline", "proposals_only", "guided_cem"])
     ]
