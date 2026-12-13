@@ -6,8 +6,10 @@
 
 from __future__ import annotations
 
+import copy
 import math
 
+import omegaconf
 import torch
 from torch import nn
 
@@ -274,3 +276,47 @@ class SACAgent(base_agent.Agent):
         self._policy_optimizer.load_state_dict(state["policy_optimizer"])
         self._critic_optimizer.load_state_dict(state["critic_optimizer"])
         self._temperature_optimizer.load_state_dict(state["temperature_optimizer"])
+
+
+def make_agent(config: omegaconf.DictConfig, action_dim: int, device: str) -> SACAgent:
+    """Build the untrained agent a `configs/train_sac/` config describes.
+
+    Training builds it here, and evaluation rebuilds it here from the run's saved config, so the
+    networks always match their weights.
+
+    Args:
+        config: A train_sac config: `world_model`, `policy`, `critic` and `sac`.
+        action_dim: A.
+        device: Where the networks live.
+
+    Returns:
+        The agent, its target critics a copy of its critics.
+    """
+    policy = gaussian_policy.GaussianPolicy(
+        latent_dim=config.world_model.latent_dim,
+        history_size=config.world_model.history_size,
+        action_dim=action_dim,
+        hidden_dim=config.policy.hidden_dim,
+        num_hidden_layers=config.policy.num_hidden_layers,
+        action_scale=config.policy.action_scale,
+        log_std_bounds=tuple(config.policy.log_std_bounds),
+    ).to(device)  # π_φ
+    critics = twin_critic.TwinCritic(
+        latent_dim=config.world_model.latent_dim,
+        history_size=config.world_model.history_size,
+        action_dim=action_dim,
+        hidden_dim=config.critic.hidden_dim,
+        num_hidden_layers=config.critic.num_hidden_layers,
+    ).to(device)  # Q₁, Q₂
+    agent = SACAgent(
+        policy=policy,
+        critics=critics,
+        target_critics=copy.deepcopy(critics),  # Q̄₁, Q̄₂
+        discount=config.sac.discount,
+        learning_rate=config.sac.learning_rate,
+        target_update_rate=config.sac.target_update_rate,
+        initial_temperature=config.sac.initial_temperature,
+        learn_temperature=config.sac.learn_temperature,
+        target_entropy=config.sac.target_entropy,
+    )
+    return agent

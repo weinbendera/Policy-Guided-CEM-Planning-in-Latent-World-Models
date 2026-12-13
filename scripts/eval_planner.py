@@ -21,7 +21,17 @@ import stable_worldmodel as swm  # noqa: E402
 from pgcem import data, environments, runs  # noqa: E402
 from pgcem import world_model as world_model_lib  # noqa: E402
 from pgcem.evaluation import evaluate  # noqa: E402
+from pgcem.planning import agent_solver  # noqa: E402
 from pgcem.planning import solver as solver_lib  # noqa: E402
+from pgcem.training.sac import trainer as sac_trainer  # noqa: E402
+
+# Which of §3's two changes each planning method uses: (policy proposals, critic scoring).
+_METHOD_TO_GUIDANCE = {
+    "baseline": (False, False),
+    "proposals_only": (True, False),
+    "critic_only": (False, True),
+    "guided_cem": (True, True),
+}
 
 
 @hydra.main(version_base=None, config_path="../configs/eval_planner", config_name=None)
@@ -34,8 +44,8 @@ def main(config: omegaconf.DictConfig) -> None:
        (`world_model`), the dataset and its normalizers (`data`).
     3. Draw the evaluation episodes from the configured split (`evaluate`).
     4. Build the solver for `config.method`: `planning.solver.GuidedCEMSolver`, with or without
-       the agent (`agents.sac.agent.SACAgent`) loaded from `config.sac.run_directory`; for
-       `sac_only`, a policy that acts with `agent.act` instead.
+       the agent loaded from `config.sac.run_directory` (`training.sac.trainer.load_trained_agent`);
+       for `sac_only`, `planning.agent_solver.AgentSolver`, which acts with `agent.act`.
     5. Wrap it in `swm.policy.WorldModelPolicy` with `swm.PlanConfig(**config.planning)`, set it
        on `environment.make_world(...)`, and run `evaluation.evaluate.evaluate_policy` with the
        run directory as `output_directory`.
@@ -44,8 +54,9 @@ def main(config: omegaconf.DictConfig) -> None:
         config: The composed experiment config.
 
     Raises:
-        ValueError: If the environment count differs from the episode count.
-        NotImplementedError: For the agent-based methods, until roadmap step 4.
+        ValueError: If the environment count differs from the episode count, if the config's
+            proposals or scoring do not match its method, or if J would use a γ other than
+            the one the critics were trained with.
     """
     if config.environment.num_envs != config.evaluation.num_episodes:
         raise ValueError("Dataset evaluation runs one environment per episode.")
@@ -82,23 +93,50 @@ def main(config: omegaconf.DictConfig) -> None:
         rng=rng,
     )
 
-    if config.method != "baseline":
-        raise NotImplementedError(f"Method {config.method!r} is roadmap step 4.")
-    solver = solver_lib.GuidedCEMSolver(
-        world_model=world_model,
-        environment=environment,
-        num_samples=config.cem.num_samples,
-        num_elites=config.cem.num_elites,
-        num_iterations=config.cem.num_iterations,
-        initial_action_std=config.cem.initial_action_std,
-        batch_size=config.cem.batch_size,
-        generator=generator,
-        device=config.device,
-        agent=None,
-        num_policy_samples=config.cem.num_policy_samples,
-        score_with_values=config.cem.scoring == "objective",
-        discount=config.sac.discount,
-    )
+    action_dim = config.planning.action_block * environment.primitive_action_dim  # A
+    if config.method == "baseline":
+        agent, history_size = None, None
+    else:
+        agent, agent_config = sac_trainer.load_trained_agent(
+            run_directory=config.sac.run_directory,
+            checkpoint_name=config.sac.checkpoint,
+            action_dim=action_dim,
+            device=config.device,
+        )
+        history_size = agent_config.world_model.history_size  # h, as the agent trained
+        if config.cem.scoring == "objective" and config.sac.discount != agent_config.sac.discount:
+            raise ValueError("J (Eq. 10) must use the γ the critics were trained with.")
+
+    if config.method == "sac_only":
+        solver = agent_solver.AgentSolver(
+            world_model=world_model,
+            environment=environment,
+            agent=agent,
+            history_size=history_size,
+            device=config.device,
+        )
+    else:
+        uses_proposals, uses_values = _METHOD_TO_GUIDANCE[config.method]
+        if uses_proposals != (config.cem.num_policy_samples > 0) or uses_values != (
+            config.cem.scoring == "objective"
+        ):
+            raise ValueError(f"cem.num_policy_samples and cem.scoring contradict {config.method}.")
+        solver = solver_lib.GuidedCEMSolver(
+            world_model=world_model,
+            environment=environment,
+            num_samples=config.cem.num_samples,
+            num_elites=config.cem.num_elites,
+            num_iterations=config.cem.num_iterations,
+            initial_action_std=config.cem.initial_action_std,
+            batch_size=config.cem.batch_size,
+            generator=generator,
+            device=config.device,
+            agent=agent,
+            history_size=history_size,
+            num_policy_samples=config.cem.num_policy_samples,
+            score_with_values=uses_values,
+            discount=config.sac.discount,
+        )
     image_transform = world_model_lib.make_image_transform(config.world_model.image_size)
     policy = swm.policy.WorldModelPolicy(
         solver=solver,

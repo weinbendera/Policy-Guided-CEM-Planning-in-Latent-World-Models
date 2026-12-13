@@ -175,5 +175,7 @@ for 1 and 3 context frames), so this changes configs and evaluation, not the alg
 Blocks the SAC state size (step 3) and the guided planner's decision states (step 4). Step 3's
 code is generic in h, so the decision only sets `world_model.history_size` in
 `configs/train_sac/pusht.yaml` (`???` until then) and how evaluation builds decision states.
-Until then, `planning.agent_solver.AgentSolver` (validation and `sac_only`) acts only when the
-`World`'s frame count equals h, so it works for option 1 and stops with an error otherwise.
+Every solver that consults the agent (validation, `sac_only` and the guided planner) builds its
+decision states in `planning.decision_states.decision_states_from_info`, which accepts only the
+one frame the `World` gives: the agent methods run under option 1 and stop with an error
+otherwise. Options 2 and 3 change that one function (and, for option 2, the baseline's info).

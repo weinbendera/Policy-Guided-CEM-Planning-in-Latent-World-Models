@@ -16,6 +16,7 @@ from stable_worldmodel.wm import lewm
 
 from pgcem.agents.base import agent as base_agent
 from pgcem.environments.base import env as base_env
+from pgcem.planning import decision_states as decision_states_lib
 
 
 class AgentSolver:
@@ -24,10 +25,10 @@ class AgentSolver:
     Use with `PlanConfig(horizon=1, receding_horizon=1)`, so the agent decides every block from
     a fresh observation.
 
-    The decision state holds the frames the `World` gives the policy: one in stable-worldmodel
-    0.1.1, so an agent trained on h > 1 latents cannot act here yet. How evaluation should
-    supply more is the open question in docs/algorithms.md ("How many frames the decision state
-    holds at evaluation"); until it is decided, a mismatch raises rather than pads.
+    Decision states come from `planning.decision_states.decision_states_from_info`: the frames
+    the `World` gives the policy, one in stable-worldmodel 0.1.1, so an agent trained on h > 1
+    latents cannot act here until the open question in docs/algorithms.md is decided; a
+    mismatch raises rather than pads.
 
     Args:
         world_model: The frozen LeWM.
@@ -50,7 +51,6 @@ class AgentSolver:
         self.agent = agent
         self.history_size = history_size  # h
         self.device = device
-        self._dtype = next(world_model.parameters()).dtype
         self._num_envs: int | None = None
         self._primitive_action_dim: int | None = None
         self._plan_config: Any = None  # swm.PlanConfig, set by `configure`
@@ -115,27 +115,15 @@ class AgentSolver:
 
         Raises:
             ValueError: If the info holds a frame count other than the agent's h.
+            NotImplementedError: For more than one frame (`decision_states_from_info`).
         """
-        tensor_infos = {
-            key: value.to(device=self.device, dtype=self._dtype)
-            if torch.is_tensor(value) and value.is_floating_point()
-            else value
-            for key, value in info_dict.items()
-        }
-        num_envs, num_frames = tensor_infos["pixels"].shape[:2]  # every task's info has pixels
-        if num_frames != self.history_size:
-            raise ValueError(
-                f"The agent needs h = {self.history_size} frames, the World gives {num_frames}: "
-                "see the open question in docs/algorithms.md."
-            )
-        observation = self.environment.observation_from_info(tensor_infos)
-        action_history = torch.zeros(
-            num_envs, num_frames - 1, self.action_dim, device=self.device, dtype=self._dtype
-        )  # a_{t−h+1:t−1}, (B, 0, A) with one frame
-        decision_states = self.environment.decision_state(
+        decision_states = decision_states_lib.decision_states_from_info(
             world_model=self.world_model,
-            observation=observation,
-            action_history=action_history,
+            environment=self.environment,
+            info=info_dict,
+            history_size=self.history_size,
+            action_dim=self.action_dim,
+            device=self.device,
         )
         actions = self.agent.act(
             latent_history=decision_states.latent_history,

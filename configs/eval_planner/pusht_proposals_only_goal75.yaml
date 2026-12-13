@@ -54,4 +54,5 @@ cem:
 
 sac:
   run_directory: ???  # outputs/train_sac/pusht/<timestamp>/ of the trained agent (step 4)
+  checkpoint: checkpoint_best.pt  # our choice: the one validation picked (agent acting alone)
   discount: null  # γ for J; unused when scoring by cost

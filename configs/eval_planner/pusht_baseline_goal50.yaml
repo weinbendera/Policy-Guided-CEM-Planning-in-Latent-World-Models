@@ -55,4 +55,5 @@ cem:
 
 sac:
   run_directory: null  # no SAC agent
+  checkpoint: null  # no SAC agent
   discount: null  # γ for J; unused when scoring by cost

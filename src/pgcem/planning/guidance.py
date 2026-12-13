@@ -7,6 +7,7 @@ from stable_worldmodel.wm import lewm
 
 from pgcem.agents.base import agent as base_agent
 from pgcem.environments.base import decision_state as base_decision_state
+from pgcem.training import imagination
 
 
 def propose_policy_candidates(
@@ -33,7 +34,29 @@ def propose_policy_candidates(
     Returns:
         Policy-proposed plans. Shape (B, N_π, H, A).
     """
-    raise NotImplementedError
+    batch_size = decision_states.goal_latents.shape[0]  # B
+
+    def repeat_per_proposal(values: torch.Tensor) -> torch.Tensor:
+        """(B, ...) → (B · N_π, ...), each environment's rows together."""
+        repeated = values.repeat_interleave(num_policy_samples, dim=0)
+        return repeated
+
+    proposal_states = base_decision_state.DecisionState(
+        latent_history=repeat_per_proposal(decision_states.latent_history),
+        action_history=repeat_per_proposal(decision_states.action_history),
+        goal_latents=repeat_per_proposal(decision_states.goal_latents),
+    )  # B · N_π start states
+    # The same rollout as training's imagination: a_t ~ π at each block, ẑ_{t+1} predicted.
+    transitions = imagination.imagine_transitions(
+        world_model=world_model,
+        agent=agent,
+        decision_states=proposal_states,
+        num_steps=horizon,
+        generator=generator,
+    )  # rows k · B · N_π + i are block k
+    proposed_plans = transitions.actions.reshape(horizon, batch_size, num_policy_samples, -1)
+    proposed_plans = proposed_plans.permute(1, 2, 0, 3)  # (B, N_π, H, A)
+    return proposed_plans
 
 
 def planning_objective(
@@ -55,4 +78,8 @@ def planning_objective(
     Returns:
         J for each candidate plan. Shape (B, N).
     """
-    raise NotImplementedError
+    horizon = predicted_rewards.shape[-1]  # H
+    discounts = discount ** torch.arange(horizon, device=predicted_rewards.device)  # γ^k, (H,)
+    discounted_returns = (discounts * predicted_rewards).sum(dim=-1)  # Σ γ^k r_{t+k}, (B, N)
+    objective = discounted_returns + discount**horizon * terminal_q_values  # J, (B, N)
+    return objective

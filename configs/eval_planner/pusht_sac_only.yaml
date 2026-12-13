@@ -38,10 +38,10 @@ evaluation:
   save_videos: true
 
 planning:
-  horizon: 5  # H, action blocks, upstream
-  receding_horizon: 5  # blocks executed before replanning, upstream
+  horizon: 1  # the agent acts every block; nothing is planned (planning.agent_solver)
+  receding_horizon: 1  # a fresh observation before every block
   action_block: 5  # frameskip: env steps per block, upstream
-  warm_start: true  # swm.PlanConfig default, which upstream uses
+  warm_start: false  # no plan to carry over
 
 cem:
   num_samples: 300  # N, upstream solver/cem.yaml
@@ -54,4 +54,5 @@ cem:
 
 sac:
   run_directory: ???  # outputs/train_sac/pusht/<timestamp>/ of the trained agent (step 4)
+  checkpoint: checkpoint_best.pt  # our choice: the one validation picked (agent acting alone)
   discount: null  # γ for J; unused when scoring by cost

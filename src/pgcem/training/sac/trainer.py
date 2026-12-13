@@ -8,6 +8,7 @@ into the replay buffer (`_collect_data`), then `sac.updates_per_iteration` agent
 from __future__ import annotations
 
 import collections
+import os
 
 import numpy as np
 import omegaconf
@@ -284,3 +285,27 @@ class SACTrainer(trainer.BaseTrainer):
         """`environment.metrics.is_higher_better`."""
         is_higher_better = self._environment.metrics.is_higher_better
         return is_higher_better
+
+
+def load_trained_agent(
+    run_directory: str, checkpoint_name: str, action_dim: int, device: str
+) -> tuple[sac_agent.SACAgent, omegaconf.DictConfig]:
+    """Rebuild a trained agent from one of a training run's checkpoints, for evaluation.
+
+    The networks are built from the config the checkpoint saved, so their sizes, h and c are
+    the run's own, not retyped.
+
+    Args:
+        run_directory: The training run's directory (`outputs/train_sac/<experiment>/<time>/`).
+        checkpoint_name: The checkpoint file in it, e.g. `checkpoint_best.pt`.
+        action_dim: A.
+        device: Where the agent runs.
+
+    Returns:
+        The agent with the checkpoint's weights, and the training run's resolved config.
+    """
+    checkpoint = torch.load(os.path.join(run_directory, checkpoint_name), map_location=device)
+    run_config = omegaconf.OmegaConf.create(checkpoint["config"])
+    agent = sac_agent.make_agent(config=run_config, action_dim=action_dim, device=device)
+    agent.load_state_dict(checkpoint["trainer_state"]["agent"])
+    return agent, run_config
