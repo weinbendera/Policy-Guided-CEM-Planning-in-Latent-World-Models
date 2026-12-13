@@ -24,6 +24,7 @@ import pathlib
 import hydra
 import omegaconf
 import stable_worldmodel as swm
+import torch
 
 from pgcem import data, environments, runs
 from pgcem import world_model as world_model_lib
@@ -43,6 +44,7 @@ def main(config: omegaconf.DictConfig) -> None:
     run_directory = runs.current_run_directory()
     runs.save_run_metadata(run_directory=run_directory, config=config)
     rng, generator = runs.make_generators(seed=config.seed, device=config.device)
+    torch.manual_seed(config.seed)  # the networks' initial weights come from torch's global RNG
 
     environment = environments.make_environment(config.environment.name)
     world_model = world_model_lib.load_frozen_world_model(
@@ -73,6 +75,8 @@ def main(config: omegaconf.DictConfig) -> None:
         cache_path=latent_cache_directory / f"{config.dataset.name}__{checkpoint_name}.npy",
         batch_size=config.frame_latents.encode_batch_size,
         num_workers=config.frame_latents.num_workers,
+        num_check_frames=config.frame_latents.num_check_frames,
+        check_tolerance=config.frame_latents.check_tolerance,
         device=config.device,
     )
 

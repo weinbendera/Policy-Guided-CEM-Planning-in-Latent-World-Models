@@ -342,6 +342,67 @@ class _FrameChunks(torch.utils.data.Dataset):
         return frames
 
 
+def _check_frame_latents(
+    frame_latents: torch.Tensor,
+    h5_path: pathlib.Path,
+    world_model: lewm.LeWM,
+    transform: Callable[[torch.Tensor], torch.Tensor],
+    num_check_frames: int,
+    check_tolerance: float,
+    cache_path: pathlib.Path,
+    device: str,
+) -> None:
+    """Re-encode evenly spaced frames and compare them with the cache, as the cache encodes them.
+
+    Args:
+        frame_latents: The loaded cache. Shape (num_rows, D).
+        h5_path: The dataset file.
+        world_model: The frozen LeWM.
+        transform: The image transform the cache is meant to use.
+        num_check_frames: How many frames to re-encode.
+        check_tolerance: Largest allowed ‖z_cached − z‖² / ‖z‖².
+        cache_path: The cache file, named in the error.
+        device: Where encoding runs.
+
+    Raises:
+        ValueError: If the cache has the wrong length or a checked frame differs.
+    """
+    with h5py.File(h5_path, "r") as h5_file:
+        num_rows = h5_file["pixels"].shape[0]
+        if len(frame_latents) != num_rows:
+            raise ValueError(
+                f"{cache_path} holds {len(frame_latents)} latents for {num_rows} frames: delete it"
+                " to re-encode."
+            )
+        rows = np.unique(np.linspace(0, num_rows - 1, num_check_frames).astype(np.int64))
+        frames = torch.from_numpy(h5_file["pixels"][rows]).permute(0, 3, 1, 2)
+    with torch.inference_mode():
+        pixels = transform(tv_tensors.Image(frames.to(device))).as_subclass(torch.Tensor)
+        latents = (
+            world_model_lib.encode_observations(  # z, (num_check_frames, D)
+                world_model=world_model, pixels=pixels.unsqueeze(1)
+            )[:, 0]
+            .float()
+            .cpu()
+        )
+    cached_latents = frame_latents[torch.from_numpy(rows)]  # (num_check_frames, D)
+    relative_errors = (cached_latents - latents).square().sum(dim=-1) / latents.square().sum(
+        dim=-1
+    )  # ‖z_cached − z‖² / ‖z‖², (num_check_frames,)
+    largest_error = float(relative_errors.max())
+    if largest_error > check_tolerance:
+        raise ValueError(
+            f"{cache_path} does not match the dataset and the current encoder and transform"
+            f" (relative error {largest_error:.2e} > {check_tolerance:.0e}):"
+            " delete it to re-encode."
+        )
+    _logger.info(
+        "Checked the frame latents on %d frames (largest relative error %.1e).",
+        len(rows),
+        largest_error,
+    )
+
+
 def load_or_encode_frame_latents(
     dataset: swm.data.HDF5Dataset,
     world_model: lewm.LeWM,
@@ -349,6 +410,8 @@ def load_or_encode_frame_latents(
     cache_path: pathlib.Path,
     batch_size: int,
     num_workers: int,
+    num_check_frames: int,
+    check_tolerance: float,
     device: str,
 ) -> torch.Tensor:
     """Latents z of every dataset frame, encoded once by the frozen encoder, cached on disk.
@@ -357,6 +420,10 @@ def load_or_encode_frame_latents(
     imagination encodes no frames itself: it indexes this table. The encoder is frozen and in
     eval mode, so the cached z equals encoding the same frames on the fly.
 
+    A loaded cache is checked first: `num_check_frames` evenly spaced frames are re-encoded from
+    the dataset and compared with their cached z, so a cache made by another encoder, image
+    transform or dataset fails loudly instead of training on stale latents.
+
     Args:
         dataset: The offline dataset.
         world_model: The frozen LeWM.
@@ -364,16 +431,31 @@ def load_or_encode_frame_latents(
         cache_path: The `.npy` file to read, or to write on the first call.
         batch_size: Frames encoded per forward pass.
         num_workers: DataLoader workers decompressing chunks.
+        num_check_frames: Frames re-encoded to check a loaded cache.
+        check_tolerance: Largest allowed ‖z_cached − z‖² / ‖z‖² over the checked frames.
         device: Where encoding runs.
 
     Returns:
         z for each dataset row, on the CPU. Shape (num_rows, D).
+
+    Raises:
+        ValueError: If the cache doesn't match the dataset and the current encoder and transform.
     """
+    transform = image_transform(image_size)
     if cache_path.exists():
         frame_latents = torch.from_numpy(np.load(cache_path))
         _logger.info("Loaded frame latents %s from %s.", tuple(frame_latents.shape), cache_path)
+        _check_frame_latents(
+            frame_latents=frame_latents,
+            h5_path=pathlib.Path(dataset.h5_path),
+            world_model=world_model,
+            transform=transform,
+            num_check_frames=num_check_frames,
+            check_tolerance=check_tolerance,
+            cache_path=cache_path,
+            device=device,
+        )
         return frame_latents
-    transform = image_transform(image_size)
     loader = torch.utils.data.DataLoader(
         _FrameChunks(h5_path=pathlib.Path(dataset.h5_path), chunk_size=batch_size),
         batch_size=None,

@@ -36,6 +36,8 @@ frame_latents:  # z of every dataset frame, encoded once (random frame reads cos
   cache_dir: null  # null = $STABLEWM_HOME/latents
   encode_batch_size: 500  # frames per encoder pass; a multiple of the file's 100-frame chunks
   num_workers: 6  # DataLoader workers decompressing chunks
+  num_check_frames: 32  # our choice: frames re-encoded to check a loaded cache (~3 s)
+  check_tolerance: 1.0e-3  # our choice: largest ‖z_cached − z‖² / ‖z‖²; same frames agree to float noise
 
 imagination:
   num_start_states: 256  # start states per iteration: 2560 imagined transitions; sized 2026-12-03 (collection 0.25 s)
