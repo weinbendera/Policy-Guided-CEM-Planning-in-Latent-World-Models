@@ -39,7 +39,7 @@ docs/
   algorithms.md       The method: numbered equations, pseudocode, open questions
   handoff.md          Status, results, what's wrong and what to try next: start here
   notation.md         Every symbol, what it means and its name in code
-  roadmap.md          Implementation order for the stubs, with a check per step
+  experiments.md      Every experiment's settings, runs and headline results
 src/pgcem/            Our library code: SAC agent, guided planner, plotting helpers
 scripts/              Entry points, one per kind of job (train_sac.py, eval_planner.py,
                       diagnose_planners.py)

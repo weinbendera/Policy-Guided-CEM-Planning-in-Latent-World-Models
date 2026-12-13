@@ -6,8 +6,8 @@ baseline, and what to try next. Symbols are as in `docs/notation.md`.
 
 ## Where things stand
 
-- Every step of `docs/roadmap.md` is implemented and passed its check, on branch
-  `implement-stubs` (11 commits ahead of `main`, not yet pushed).
+- Every stub is implemented and checked, on `main` since 2026-12-12 (branch `integrate-main`).
+  The checks and every experiment's settings, runs and results are in `docs/experiments.md`.
 - The baseline matches upstream episode for episode (96% on upstream's protocol,
   `configs/eval_planner/pusht_baseline_upstream.yaml`). On our held-out test split it reaches
   0.876 at 25-step goals.
@@ -15,46 +15,39 @@ baseline, and what to try next. Symbols are as in `docs/notation.md`.
   and 307468 took 4 h 27 min and 4 h 24 min): action scale c = max (9.836, the spec's choice) and
   c = q99 (3.011).
 - Every evaluation in the spec has run: 5 seeds × 50 test episodes per method and goal distance,
-  plus the compute sweep.
-- Branch `integrate-main` merges Oliver's independent implementation of roadmap steps 1–4 (GitHub
-  `main`, 2026-12-12) into this code: the structure and validated code are kept, and his
-  generic-h imagination, replay-buffer checks, h = 1 guards, action-scale measurement and
-  evaluation checks are ported. The SAC agent's h stays 3; the code now also runs h = 1.
-- Evaluation now loads `checkpoint_best.pt` (decided 2026-12-12). Every agent result below used
-  `checkpoint_final.pt`, so the agent methods need re-evaluating before they are reported.
+  plus the compute sweep. Evaluation loads `checkpoint_best.pt` (decided 2026-12-12), and every
+  agent result was re-run with it. For c = max that checkpoint is from iteration 1, essentially
+  untrained; the trained (final) checkpoint's results are kept in `docs/experiments.md`.
+- `integrate-main` merged Oliver's independent implementation of steps 1–4 (GitHub `main`,
+  2026-12-12) into this code: the structure and validated code are kept, and his generic-h
+  imagination, replay-buffer checks, h = 1 guards, action-scale measurement, evaluation checks and
+  loading an agent's settings from its checkpoint are ported. The SAC agent's h stays 3; the code
+  also runs h = 1.
 - Headline: no agent-based method beats LeWM + CEM. Three causes are diagnosed below; none of them
   is the world model being wrong on the data it was trained on.
 
 ## Results
 
-Success rate on the test split, 5 seeds × 50 episodes, N = 300, N_π = 15, at 25 / 50 / 75-step
-goals (`notebooks/results.ipynb`, figures in `figures/`):
+Success on the test split, 5 seeds × 50 episodes, N = 300, N_π = 15, `checkpoint_best.pt`, at
+25 / 50 / 75-step goals. `docs/experiments.md` has the full tables (E3, E5, E6) with confidence
+intervals, p-values and the final-checkpoint results.
 
-| Method | c = max (9.836) | c = q99 (3.011) |
+| Method | c = max (best = iteration 1) | c = q99 (best = iteration 2550) |
 |---|---|---|
 | LeWM + CEM (no agent) | 0.876 / 0.444 / 0.188 | same |
-| LeWM + SAC | 0.020 / 0.004 / 0.000 | 0.108 / 0.028 / 0.012 |
-| Proposals only | 0.504 / 0.160 / 0.088 | 0.812 / 0.400 / 0.232 |
-| Critic only | 0.152 / 0.048 / 0.008 | 0.240 / 0.116 / 0.060 |
-| SAC-guided CEM | 0.088 / 0.036 / 0.012 | 0.224 / 0.136 / 0.072 |
+| LeWM + SAC | 0.020 / 0.008 / 0.004 | 0.108 / 0.044 / 0.020 |
+| Proposals only | 0.684 / 0.224 / 0.104 | 0.792 / 0.436 / 0.180 |
+| Critic only | 0.768 / 0.356 / 0.172 | 0.228 / 0.144 / 0.060 |
+| SAC-guided CEM | 0.600 / 0.192 / 0.084 | 0.216 / 0.124 / 0.036 |
 
-- The q99 agent beats c = max in every method at every distance.
-- Every agent-based method is below the baseline (paired t-test over seeds, p ≤ 0.02), except q99
-  proposals only at 75-step goals: above it, but not significantly (0.232 vs 0.188, p = 0.13).
-- Scoring by J (critic only, guided) costs far more than proposing does (proposals only).
-
-Compute sweep at 25-step goals, run with the c = max agent only (the q99 agent was evaluated at
-N = 300 only):
-
-| N | LeWM + CEM | Proposals only | Critic only | SAC-guided CEM |
-|---|---|---|---|---|
-| 300 | 0.876 | 0.504 | 0.152 | 0.088 |
-| 150 | 0.856 | 0.408 | 0.144 | 0.088 |
-| 75 | 0.800 | 0.252 | 0.128 | 0.048 |
-
-With N = 300, N_π = 15 / 30 / 75 gives proposals only 0.504 / 0.492 / 0.452 and guided CEM 0.088
-/ 0.108 / 0.088. Planning takes ≈ 2.0 s per decision at N = 300 and ≈ 0.6 s at N = 75; SAC alone
-takes 0.01 s.
+- No agent-based method beats the baseline at any goal distance. q99 proposals only comes
+  closest at 50 and 75-step goals (0.436 and 0.180 against 0.444 and 0.188, not significant).
+- The c = max column is a nearly untrained agent. Its trained (final) checkpoint scores 0.152
+  with critic only and 0.088 guided at 25 steps. That the untrained critic does better is itself
+  evidence for finding 2 below.
+- Compute sweep (c = max agent only): more policy proposals don't help, and no setting reaches
+  the baseline at the same N. Planning takes ≈ 2.0 s per decision at N = 300 and ≈ 0.6 s at
+  N = 75; SAC alone takes 0.01 s.
 
 ## Why the agent-based methods lose
 
@@ -100,6 +93,10 @@ for one 25-step plan without replanning, so they are lower than the evaluation's
   64% of 25-step starts, and J (q99) for 4%.
 - Weighting the terminal term by 0.1 or 0.3 is no better than dropping it, and dropping it is the
   baseline. So the earlier question of weighting or normalizing γ^H min(Q₁, Q₂) is answered: no.
+- The best-checkpoint rerun confirms it. The c = max critic at iteration 1 has not yet learned
+  value ≈ distance (slope 0.02–0.06), so J ranks plans like −C (Spearman 0.82 vs 0.83 at 25-step
+  goals), and critic-only planning with it nearly matches the baseline (0.768 vs 0.876). The
+  trained q99 critic at iteration 2550 still has slope 0.80–0.90 and loses badly.
 - The critic's bias is a smaller issue. At the start, min(Q₁, Q₂) underestimates the 100-block
   discounted return by ≈ 100 (clipped double-Q bias over γ = 0.99's horizon) but ranks starts
   like it (correlation 0.97 for c = max, 0.77 for q99).
@@ -169,7 +166,7 @@ planner. Each changes the method, so each needs the project owner's decision bef
 |---|---|
 | Method, decisions, open questions | `docs/algorithms.md` |
 | Symbols and code names | `docs/notation.md` |
-| Implementation steps and their checks | `docs/roadmap.md` |
+| Every experiment's settings, runs and headline results; the implementation checks | `docs/experiments.md` |
 | Setup, data, how LeWM plans, how to run | `README.md`, `AGENTS.md` |
 | Code | `src/pgcem/`; entry points `scripts/train_sac.py`, `scripts/eval_planner.py` |
 | Configs | `configs/train_sac/{pusht,pusht_action_scale_q99}.yaml`; `configs/eval_planner/pusht_<method>[_q99][_goal50\|_goal75].yaml` |

@@ -145,7 +145,7 @@ Hansen et al. (2024), paper and official code.
 |---|---|---|
 | d in Eq. 3 | Squared L2 | LeWM's planning cost is squared L2 on the last latent (LeWM §3.2, Eq. 4); rewards then telescope to the baseline cost |
 | State for SAC | Latent history, h = 3 | LeWM's predictor uses h = 3 on Push-T (LeWM App. D); one frame shows no velocity |
-| Action scale c | Largest \|z-scored action\| in the dataset: 9.836 | Not in the paper; z-scoring is in `lewm/eval.py`. Measured in roadmap step 1 (99th percentile 3.0) |
+| Action scale c | Largest \|z-scored action\| in the dataset: 9.836 | Not in the paper; z-scoring is in `lewm/eval.py`. Measured by `data.normalized_action_scale` (99th percentile 3.0) |
 | a_{t+H} in Eq. 10 | A policy sample | TD-MPC2's value estimate does the same (code, `_estimate_value`) |
 | Proposals per call | Drawn once, kept every iteration | TD-MPC2 (code, `_plan`) |
 | N_π | 15 of 300, swept | TD-MPC2 uses 24 of 512 (config `num_pi_trajs`) |
@@ -157,7 +157,7 @@ Hansen et al. (2024), paper and official code.
 | Significance test | Paired t-test by seed | LeWM runs none; our seeds share episodes across methods |
 | World-model context in guided planning | The newest latent only, as upstream's planner; the agent sees the tracked h-latent history | User, 2026-12-03: every CEM method then predicts exactly as the baseline does, so the ablations differ only in proposals and scoring |
 | LeWM + SAC alone | Closed loop: c · tanh(μ_φ) at every block | User, 2026-12-03: "act with π_φ directly" |
-| Compute sweep | N ∈ {75, 150, 300} (K = 30, I = 30); N_π ∈ {15, 30, 75} | Our choice, 2026-12-03: N_π as the roadmap; N halves twice from upstream's 300 while K stays below N |
+| Compute sweep | N ∈ {75, 150, 300} (K = 30, I = 30); N_π ∈ {15, 30, 75} | Our choice, 2026-12-03: N_π as first planned; N halves twice from upstream's 300 while K stays below N |
 | Agent checkpoint for evaluation | `checkpoint_best.pt`: the highest validation success rate during training | User, 2026-12-12 |
 
 ## Open questions

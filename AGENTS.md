@@ -19,8 +19,8 @@
   thin entry points, one complete config per experiment, run directories and metrics.
 
 ## Docs
-- Implementation order: `docs/roadmap.md`. Every module under `src/pgcem/` starts as a stub
-  whose docstring is its spec; implement them in the roadmap's order, and pass each step's check.
+- Experiments: `docs/experiments.md` (every experiment's settings, Slurm jobs, run directories
+  and headline results, plus the implementation checks). Add an entry for each new experiment.
 - Method spec: `docs/algorithms.md` (numbered equations, pseudocode labels, open questions).
   Read the relevant section before implementing any part of the method; resolve an open question
   there, with the user, before coding it.
