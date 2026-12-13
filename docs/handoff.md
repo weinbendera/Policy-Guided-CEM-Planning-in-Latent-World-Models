@@ -1,8 +1,8 @@
 # Handoff: status, findings and next steps
 
-Last updated 2026-12-12. For a developer taking the project over. `docs/algorithms.md` specifies
-the method; this file says what happened when we ran it, why the agent-based methods lose to the
-baseline, and what to try next. Symbols are as in `docs/notation.md`.
+Last updated 2026-12-13. For a developer taking the project over. `docs/algorithms.md` specifies
+the method; this file says what happened when we ran it, why the first agents lost to the
+baseline, what fixed part of it, and what to try next. Symbols are as in `docs/notation.md`.
 
 ## Where things stand
 
@@ -11,9 +11,10 @@ baseline, and what to try next. Symbols are as in `docs/notation.md`.
 - The baseline matches upstream episode for episode (96% on upstream's protocol,
   `configs/eval_planner/pusht_baseline_upstream.yaml`). On our held-out test split it reaches
   0.876 at 25-step goals.
-- Two SAC agents are trained, 3000 iterations each (≈ 4.5 h on one T4 with 8 CPUs: jobs 307352
-  and 307468 took 4 h 27 min and 4 h 24 min): action scale c = max (9.836, the spec's choice) and
-  c = q99 (3.011).
+- Four SAC agents are trained, 3000 iterations each (E4, E10 in `docs/experiments.md`):
+  - progress reward (Eq. 3), γ = 0.99, with action scale c = max (9.836) or c = q99 (3.011);
+    ≈ 4.5 h each on a T4;
+  - distance reward (Eq. 11, s = 270), c = q99, γ = 0.9 or 0.95; ≈ 2–2.5 h each on a V100.
 - Every evaluation in the spec has run: 5 seeds × 50 test episodes per method and goal distance,
   plus the compute sweep. Evaluation loads `checkpoint_best.pt` (decided 2026-12-12), and every
   agent result was re-run with it. For c = max that checkpoint is from iteration 1, essentially
@@ -23,33 +24,44 @@ baseline, and what to try next. Symbols are as in `docs/notation.md`.
   imagination, replay-buffer checks, h = 1 guards, action-scale measurement, evaluation checks and
   loading an agent's settings from its checkpoint are ported. The SAC agent's h stays 3; the code
   also runs h = 1.
-- Headline: no agent-based method beats LeWM + CEM. Three causes are diagnosed below; none of them
-  is the world model being wrong on the data it was trained on.
+- Headline: with the progress-reward agents, no agent-based method beats LeWM + CEM. Three causes
+  are diagnosed below; none of them is the world model being wrong on the data it was trained on.
+  Retraining SAC with the distance reward fixed the main one (finding 2). With those agents every
+  method beats LeWM + CEM at 75-step goals (critic only 0.480 vs 0.188), ties it at 50, and still
+  loses at 25.
+- Action clipping (E9) and low-compute CEM (E11) were also tried. Neither helped.
 
 ## Results
 
 Success on the test split, 5 seeds × 50 episodes, N = 300, N_π = 15, `checkpoint_best.pt`, at
-25 / 50 / 75-step goals. `docs/experiments.md` has the full tables (E3, E5, E6) with confidence
-intervals, p-values and the final-checkpoint results.
+25 / 50 / 75-step goals. `docs/experiments.md` has the full tables (E3, E5, E6, E9–E11) with
+confidence intervals, p-values and the final-checkpoint results. LeWM + CEM (no agent) scores
+0.876 / 0.444 / 0.188.
 
-| Method | c = max (best = iteration 1) | c = q99 (best = iteration 2550) |
-|---|---|---|
-| LeWM + CEM (no agent) | 0.876 / 0.444 / 0.188 | same |
-| LeWM + SAC | 0.020 / 0.008 / 0.004 | 0.108 / 0.044 / 0.020 |
-| Proposals only | 0.684 / 0.224 / 0.104 | 0.792 / 0.436 / 0.180 |
-| Critic only | 0.768 / 0.356 / 0.172 | 0.228 / 0.144 / 0.060 |
-| SAC-guided CEM | 0.600 / 0.192 / 0.084 | 0.216 / 0.124 / 0.036 |
+| Method | Progress, c = max (best = iteration 1) | Progress, c = q99 (iteration 2550) | Distance, γ = 0.9 (iteration 1900) | Distance, γ = 0.95 (iteration 2200) |
+|---|---|---|---|---|
+| LeWM + SAC | 0.020 / 0.008 / 0.004 | 0.108 / 0.044 / 0.020 | 0.408 / 0.300 / **0.312** | 0.360 / 0.264 / **0.304** |
+| Proposals only | 0.684 / 0.224 / 0.104 | 0.792 / 0.436 / 0.180 | 0.652 / 0.416 / **0.380** | 0.724 / 0.420 / **0.312** |
+| Critic only | 0.768 / 0.356 / 0.172 | 0.228 / 0.144 / 0.060 | 0.724 / 0.436 / **0.436** | 0.680 / 0.468 / **0.480** |
+| SAC-guided CEM | 0.600 / 0.192 / 0.084 | 0.216 / 0.124 / 0.036 | 0.648 / 0.364 / **0.384** | 0.620 / 0.356 / **0.360** |
 
-- No agent-based method beats the baseline at any goal distance. q99 proposals only comes
-  closest at 50 and 75-step goals (0.436 and 0.180 against 0.444 and 0.188, not significant).
+- **Bold** is above the baseline (p ≤ 0.05, paired by seed). Every method with either
+  distance-reward agent beats LeWM + CEM at 75-step goals. Nothing beats it at 50-step goals
+  (critic only, γ = 0.95, comes closest: 0.468 vs 0.444, p = 0.18), and nothing at 25-step goals.
+- With the progress reward, q99 proposals only came closest (0.436 and 0.180 at 50 and 75-step
+  goals, not significantly different from the baseline).
+- Each distance-reward agent is a single training run. Its validation success is noisy (20
+  episodes every 50 iterations), and the best checkpoint is picked on it.
 - The c = max column is a nearly untrained agent. Its trained (final) checkpoint scores 0.152
   with critic only and 0.088 guided at 25 steps. That the untrained critic does better is itself
   evidence for finding 2 below.
-- Compute sweep (c = max agent only): more policy proposals don't help, and no setting reaches
-  the baseline at the same N. Planning takes ≈ 2.0 s per decision at N = 300 and ≈ 0.6 s at
-  N = 75; SAC alone takes 0.01 s.
+- Compute sweeps (E6, E11; 25-step goals): more policy proposals don't help, and no agent-based
+  setting reaches the baseline at the same N or I, with any agent. Planning takes ≈ 2.0 s per
+  decision at N = 300, I = 30, ≈ 0.6 s at N = 75 and ≈ 0.35 s at I = 5; SAC alone takes 0.01 s.
+- Action clipping (E9, |a| ≤ 3.011): no effect on the baseline (0.872 / 0.424 / 0.184) or on the
+  q99 agent's methods.
 
-## Why the agent-based methods lose
+## Why the progress-reward agents lose
 
 Two diagnostics, neither a reported result. The first (2026-12-04) rolled each training policy
 through LeWM. The second (2026-12-12, `scripts/diagnose_planners.py`) took 50 test starts
@@ -104,6 +116,12 @@ for one 25-step plan without replanning, so they are lower than the evaluation's
   only 1 − γ · slope. The q99 policy's own plans end about halfway to the goal even in imagination:
   predicted cost ≈ 150, from ≈ 274 at the start, for 25-step goals. Acting alone in one 25-step
   plan it succeeds 2% of the time.
+- **Fixed by the distance reward (E10).** With r_t = −d(z_{t+1}, z_g)/s (Eq. 11), Q falls as a
+  plan ends farther from the goal: slope −0.008 to −0.014 against +0.84 to +0.87 for q99. Critic
+  only at 25-step goals goes from 0.228 to 0.724, and SAC alone from 0.108 to 0.408. J still ranks
+  single plans by their real latent cost worse than −C (Spearman 0.60 vs 0.81 at 25-step goals),
+  because it also rewards being near the goal partway through a plan. That is why critic scoring
+  still loses at 25-step goals.
 
 ### 3. CEM itself exploits LeWM at long goals
 
@@ -120,6 +138,13 @@ for one 25-step plan without replanning, so they are lower than the evaluation's
 
 - This is the same latent shrinkage as in finding 1. It is part of why long goals are hard for
   every method, not only for the agents.
+- Clipping CEM's actions to the data's range (E9) doesn't change the baseline at any goal
+  distance, so large actions are a symptom rather than the limit.
+- The distance-reward critic is less fooled by it. At 75-step goals −C prefers the plans LeWM is
+  most over-optimistic about (Spearman with predicted − real cost −0.73), the new Q much less so
+  (−0.26), and critic-scored CEM's plans are predicted less optimistically (−29 to −61 vs −103).
+  That fits critic scoring winning at 75-step goals. It doesn't prove the cause, because the
+  diagnostic scores one open-loop plan, not the closed loop.
 
 ### What is not the problem
 
@@ -132,30 +157,30 @@ for one 25-step plan without replanning, so they are lower than the evaluation's
 - The evaluation pipeline. Re-rendered frames encode like the dataset's (squared gap ≈ 0.4), and
   the expert's own 25-step plan succeeds every time.
 
-## Decisions pending
+## Decisions
 
-These are listed, with their options, under "Open questions" in `docs/algorithms.md`: the action
-scale c, the reward used for SAC and critic scoring (Eqs. 3 and 10), and clipping actions in every
-planner. Each changes the method, so each needs the project owner's decision before it is coded.
+The questions this section used to list (action scale c, the reward, action clipping) were decided
+on 2026-12-12 and are recorded in `docs/algorithms.md`: c = q99 for new agents, the distance reward
+(Eq. 11) compared at γ = 0.9 and 0.95, and clipping as a variant. No question is open there.
 
 ## Recommended next experiments
 
-1. **Clip actions in every planner (no retraining).** Clamp CEM's candidates and the policy's
-   actions to ±3.0 (z-scored, the data's q99) through a new config field, then rerun the baseline
-   and the q99 methods at 25 / 50 / 75-step goals with 5 seeds. It targets finding 3 and may lift
-   the baseline at long goals, so it must be reported as a variant of every method. It costs the
-   same as the existing evaluation grid.
-2. **Retrain SAC with a reward whose value is highest at the goal.** Use r_t = −d(z_{t+1}, z_g)
-   divided by a fixed scale (for example the median d(z_t, z_g) ≈ 270), γ = 0.9–0.95, and c = q99.
-   Before evaluating, rerun the diagnostic with the new agent in its `agents` list: Q should now
-   fall as the plan's end gets farther from the goal (a negative slope in section 3 of
-   `report.txt`), and J's correlation with the real cost should match or beat −C's. Then rerun proposals only, critic only and guided CEM. One training
-   run takes ≈ 4.5 h, plus ≈ 1 h on the first run under a new `$STABLEWM_HOME` to encode
-   the dataset's latents.
-3. **The compute-limited regime with the better agent.** Proposals should matter most when CEM has
-   few samples: N ∈ {75, 150} and fewer iterations (I ∈ {5, 10}). Only the c = max agent has been
-   swept so far.
-4. **Optional: a second environment.** Two-Room (`swm/TwoRoom-v1`) has a wall with a doorway, so
+1. **Check that the long-goal win is value beyond the horizon, not replanning.** LeWM + CEM
+   executes all 5 blocks of a plan before replanning, and SAC alone acts every block. Run the
+   baseline at 50 and 75-step goals with `planning.receding_horizon: 1` and with a longer horizon
+   (H = 10 or 15 blocks). If either closes the gap to critic only, the agents' advantage comes from
+   what the baseline's horizon cuts off rather than from the critic. Cost: as one row of E3.
+2. **Train each distance-reward agent with 2 more seeds.** Every E10 result rests on one training
+   run per agent. Two more runs per agent (≈ 2.5 h each on a V100) and the 75-step evaluations would
+   show whether the gain holds across training seeds.
+3. **Low compute at long goals.** E11 swept only 25-step goals, where the baseline is strongest.
+   Repeat the I ∈ {5, 10} and N ∈ {75, 150} sweep at 75-step goals with critic only and the new
+   agents.
+4. **A score that ignores intermediate distances.** With Eq. 11, J sums the distance after every
+   block. A score of −C/s + γ^H min(Q₁, Q₂) keeps −C's ranking within the horizon and adds the
+   critic's value beyond it. The diagnostic can test it offline from `plans.npz` before any
+   evaluation. It changes the method, so it needs the owner's decision.
+5. **Optional: a second environment.** Two-Room (`swm/TwoRoom-v1`) has a wall with a doorway, so
    the straight-line latent cost misleads a 25-step planner exactly where value beyond the horizon
    should help. It needs a new `environments/tworoom/` package and one SAC run. Reacher has little
    headroom, and OGBench Cube is the most work and the most exposed to finding 3.
@@ -169,11 +194,11 @@ planner. Each changes the method, so each needs the project owner's decision bef
 | Every experiment's settings, runs and headline results; the implementation checks | `docs/experiments.md` |
 | Setup, data, how LeWM plans, how to run | `README.md`, `AGENTS.md` |
 | Code | `src/pgcem/`; entry points `scripts/train_sac.py`, `scripts/eval_planner.py` |
-| Configs | `configs/train_sac/{pusht,pusht_action_scale_q99}.yaml`; `configs/eval_planner/pusht_<method>[_q99][_goal50\|_goal75].yaml` |
-| Trained agents | `outputs/train_sac/pusht/2026-12-04_01-41-10_307352` (c = max); `outputs/train_sac/pusht_action_scale_q99/2026-12-04_02-03-38_307468` (c = q99) |
+| Configs | `configs/train_sac/{pusht,pusht_action_scale_q99,pusht_reward_distance_gamma090,pusht_reward_distance_gamma095}.yaml`; `configs/eval_planner/pusht_<method>[_q99\|_dist090\|_dist095][_clip][_goal50\|_goal75].yaml` |
+| Trained agents | `outputs/train_sac/pusht/2026-12-04_01-41-10_307352` (c = max); `outputs/train_sac/pusht_action_scale_q99/2026-12-04_02-03-38_307468` (c = q99); `outputs/train_sac/pusht_reward_distance_gamma090/2026-12-12_22-10-07_311666` and `pusht_reward_distance_gamma095/2026-12-12_22-10-07_311667` (distance reward) |
 | Evaluation runs | `outputs/eval_planner/<config>/<timestamp>_<job>/metrics.json` |
 | Results notebook and figures | `notebooks/results.ipynb`, `figures/*.pdf` |
-| Planner diagnostic | `scripts/diagnose_planners.py`, `src/pgcem/evaluation/diagnostics.py`, `configs/diagnose_planners/pusht_goal{25,50,75}.yaml`; runs in `outputs/diagnose_planners/<config>/<timestamp>_<job>/` (`report.txt`, `summary.json`, `plans.npz`) |
+| Planner diagnostic | `scripts/diagnose_planners.py`, `src/pgcem/evaluation/diagnostics.py`, `configs/diagnose_planners/pusht_goal{25,50,75}[_reward_distance].yaml`; runs in `outputs/diagnose_planners/<config>/<timestamp>_<job>/` (`report.txt`, `summary.json`, `plans.npz`) |
 | Presentation figures | `figures/slides/`, made by the scripts in `outputs/slides/` |
 
 `outputs/` is gitignored. The trained agents and every run directory, the diagnostic's included,
@@ -186,6 +211,9 @@ exist only on ROSIE under the original developer's home. Copy them, or rerun fro
 - Rerun the diagnostic for one goal distance (≈ 11 min on a T4; its simulator uses 16 CPUs):
   `sbatch -J diagnose_goal25 -c 16 --exclude=dh-node12 slurm/gpu.sbatch scripts/diagnose_planners.py --config-name=pusht_goal25`.
   The numbers above are the `report.txt` of runs `outputs/diagnose_planners/pusht_goal25/2026-12-12_20-45-54_311101`,
-  `pusht_goal50/2026-12-12_20-45-56_311102` and `pusht_goal75/2026-12-12_20-45-56_311103`.
+  `pusht_goal50/2026-12-12_20-45-56_311102` and `pusht_goal75/2026-12-12_20-45-56_311103`, and,
+  for the distance-reward agents, jobs 311978–311980 in `outputs/diagnose_planners/pusht_goal*_reward_distance/`.
+- `outputs/bench/compile_results.py` (not in the repo) tabulates every evaluation run into
+  `outputs/bench/compiled_results.json`.
 - Reading dataset pixels with h5py directly needs `import hdf5plugin` first.
 - nbconvert is not installed. Run the notebook in Jupyter, or ask before adding a dependency.

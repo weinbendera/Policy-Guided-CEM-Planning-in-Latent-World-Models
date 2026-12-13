@@ -215,7 +215,19 @@ p-value is against LeWM + CEM with the same N (E3).
   `configs/eval_planner/pusht_baseline_clip[_goal50|_goal75].yaml` and
   `pusht_{proposals_only,critic_only,guided_cem}_q99_clip[_goal50|_goal75].yaml`: their
   unclipped configs with `cem.action_clip: 3.011`. Seeds 1–5; jobs 311668–311727.
-- **Results:** pending.
+- **Results (2026-12-13):** success at N = 300, `checkpoint_best.pt`. The first p is against the same
+  method unclipped (E3, E5), the second against unclipped LeWM + CEM.
+
+| Method | 25-step goals | 50-step goals | 75-step goals |
+|---|---|---|---|
+| LeWM + CEM, clipped | 0.872 ± 0.022 (p = 0.75) | 0.424 ± 0.085 (p = 0.41) | 0.184 ± 0.062 (p = 0.83) |
+| Proposals only, q99, clipped | 0.796 ± 0.083 (p = 0.91; 0.02) | 0.432 ± 0.051 (p = 0.62; 0.43) | 0.228 ± 0.089 (p = 0.11; 0.22) |
+| Critic only, q99, clipped | 0.232 ± 0.080 (p = 0.80; 3e-6) | 0.128 ± 0.054 (p = 0.24; 5e-5) | 0.072 ± 0.022 (p = 0.31; 0.001) |
+| SAC-guided CEM, q99, clipped | 0.236 ± 0.064 (p = 0.39; 4e-6) | 0.144 ± 0.032 (p = 0.51; 2e-4) | 0.080 ± 0.046 (p = 0.04; 0.003) |
+
+- **Headline:** clipping changes nothing that matters. The baseline is the same at every goal
+  distance (p ≥ 0.41), so CEM's large actions at long goals (E7) are a symptom, not what limits it.
+  The one p below 0.05 (guided CEM at 75-step goals, 0.036 → 0.080) is one of 12 tests.
 
 ## E10. SAC with the distance reward (Eq. 11)
 
@@ -233,7 +245,61 @@ p-value is against LeWM + CEM with the same N (E3).
   interleaved with E11's, and start when their training succeeds.
 - **Diagnostic:** `configs/diagnose_planners/pusht_goal{25,50,75}_reward_distance.yaml`, the q99
   agent and both new agents (jobs 311978–311980).
-- **Results:** pending.
+
+Training (2026-12-12/13, one V100 each):
+
+| Agent | Wall time | Validation success after iteration 1000 | Best checkpoint |
+|---|---|---|---|
+| q99, progress reward (E4, for comparison) | 4 h 24 min (T4) | 0.00–0.25, mean 0.09 | Iteration 2550 (0.25) |
+| Distance reward, γ = 0.9 | 2 h 22 min | 0.15–0.50, mean 0.34 | Iteration 1900 (0.50) |
+| Distance reward, γ = 0.95 | 2 h 03 min | 0.15–0.50, mean 0.31 | Iteration 2200 (0.50) |
+
+Evaluation (2026-12-13), N = 300, N_π = 15, `checkpoint_best.pt`. p is against LeWM + CEM at the
+same goal distance (0.876 / 0.444 / 0.188, E3); **bold** marks a method above the baseline.
+
+| Method | Agent | 25-step goals | 50-step goals | 75-step goals |
+|---|---|---|---|---|
+| LeWM + SAC | γ = 0.9 | 0.408 ± 0.097 (p = 2e-4) | 0.300 ± 0.084 (p = 0.02) | **0.312 ± 0.038** (p = 0.01) |
+| | γ = 0.95 | 0.360 ± 0.058 (p = 1e-4) | 0.264 ± 0.085 (p = 0.006) | **0.304 ± 0.077** (p = 0.05) |
+| Proposals only | γ = 0.9 | 0.652 ± 0.091 (p = 0.002) | 0.416 ± 0.059 (p = 0.28) | **0.380 ± 0.104** (p = 0.01) |
+| | γ = 0.95 | 0.724 ± 0.041 (p = 0.002) | 0.420 ± 0.066 (p = 0.18) | **0.312 ± 0.080** (p = 0.003) |
+| Critic only | γ = 0.9 | 0.724 ± 0.041 (p = 0.004) | 0.436 ± 0.087 (p = 0.87) | **0.436 ± 0.097** (p = 0.004) |
+| | γ = 0.95 | 0.680 ± 0.063 (p = 0.004) | 0.468 ± 0.085 (p = 0.18) | **0.480 ± 0.046** (p = 1e-4) |
+| SAC-guided CEM | γ = 0.9 | 0.648 ± 0.084 (p = 0.002) | 0.364 ± 0.048 (p = 0.05) | **0.384 ± 0.059** (p = 0.002) |
+| | γ = 0.95 | 0.620 ± 0.101 (p = 0.004) | 0.356 ± 0.064 (p = 0.002) | **0.360 ± 0.056** (p = 0.003) |
+
+- **Headline:** at 75-step goals every method with either new agent beats LeWM + CEM, by 2.3× at
+  best (critic only, γ = 0.95: 0.480 vs 0.188). With a Bonferroni correction over those 8 tests,
+  critic only and guided CEM (both agents) and proposals only (γ = 0.95) stay below 0.05. At
+  50-step goals none is better (critic only, γ = 0.95, 0.468 vs 0.444, p = 0.18); at 25-step goals
+  every one is worse (best 0.724 vs 0.876).
+- **Against the progress-reward agent (q99, E5):** 20 of the 24 method × agent × goal results are
+  higher (p ≤ 0.04). The exceptions are proposals only at 25-step goals, where both new agents are
+  worse (0.652 / 0.724 vs 0.792, p = 0.004 / 0.02), and at 50-step goals (no difference, p = 0.2).
+  Critic only at 25-step goals goes from 0.228 to 0.724 (p = 1e-4).
+- **γ = 0.9 vs 0.95:** no difference that holds up (one p below 0.05 out of 12).
+- **Diagnostic** (jobs 311978–311980; same 50 starts per goal as E7, 251 plans per start):
+
+| Quantity | 25 steps | 50 steps | 75 steps |
+|---|---|---|---|
+| Slope of Q against the plan end's distance to the goal: q99 / γ = 0.9 / γ = 0.95 | +0.84 / −0.009 / −0.012 | +0.85 / −0.011 / −0.014 | +0.87 / −0.008 / −0.009 |
+| R² of that fit: γ = 0.9 / γ = 0.95 | 0.66 / 0.53 | 0.66 / 0.50 | 0.28 / 0.16 |
+| Spearman with the real latent cost: −C / J q99 / J γ = 0.9 / J γ = 0.95 | 0.81 / 0.34 / 0.60 / 0.58 | 0.72 / 0.44 / 0.54 / 0.47 | 0.63 / 0.39 / 0.40 / 0.27 |
+| Spearman of the score with LeWM's optimism (predicted − real cost): −C / Q γ = 0.9 / J γ = 0.9 | −0.21 / −0.20 / −0.22 | −0.53 / −0.35 / −0.42 | −0.73 / −0.26 / −0.46 |
+| Largest \|a\| in the CEM plan: baseline / critic only γ = 0.9 / γ = 0.95 | 2.3 / 3.6 / 3.0 | 4.0 / 4.2 / 3.8 | 6.0 / 5.0 / 4.0 |
+| Predicted − real cost of that plan: baseline / critic only γ = 0.9 / γ = 0.95 | −12 / −20 / −14 | −72 / −51 / −40 | −103 / −61 / −29 |
+
+- The new critics' value falls as a plan ends farther from the goal, where the progress critic's
+  rose, so J no longer cancels a plan's progress (E7). J still ranks single 25-step plans by their
+  real latent cost worse than −C, because it also rewards being close to the goal partway through
+  the plan.
+- At long goals −C prefers the plans LeWM is most over-optimistic about (Spearman −0.73), and the
+  new Q much less so (−0.26). At 75-step goals critic-scored CEM's plans use smaller actions than
+  the baseline's and are predicted less optimistically. That is consistent with critic scoring winning at 75-step goals, though the
+  diagnostic doesn't prove it is the cause: it scores one open-loop plan, not the closed loop.
+- `report.txt` in these runs also prints "J's weight on the end distance 1 − γ^H·slope" for the
+  distance-reward agents. That formula holds only for Eq. 3; since 2026-12-13 the report omits
+  it for Eq. 11 agents.
 
 ## E11. Low-compute CEM
 
@@ -245,4 +311,21 @@ p-value is against LeWM + CEM with the same N (E3).
   - The baseline: I only, since E3 has N.
   - The q99 agent's proposals only and guided CEM: jobs 311728–311777.
   - Both distance-reward agents: within 311778–311977, after their training.
-- **Results:** pending.
+- **Results (2026-12-13):** 25-step goals. p is against LeWM + CEM with the same N and I (E3 for
+  N = 75 and 150). Planning time per decision is ≈ 0.35 s at I = 5, 0.67 s at I = 10, 0.62 s at
+  N = 75 and 1.1 s at N = 150, for every method.
+
+| Method | Agent | N = 75 | N = 150 | I = 5 | I = 10 |
+|---|---|---|---|---|---|
+| LeWM + CEM | | 0.800 ± 0.074 | 0.856 ± 0.057 | 0.672 ± 0.080 | 0.848 ± 0.042 |
+| Proposals only | q99 | 0.536 ± 0.054 (p = 0.001) | 0.684 ± 0.087 (p = 0.001) | 0.620 ± 0.084 (p = 4e-4) | 0.764 ± 0.098 (p = 0.06) |
+| | γ = 0.9 | 0.580 ± 0.111 (p = 0.006) | 0.668 ± 0.094 (p = 0.004) | 0.600 ± 0.091 (p = 0.11) | 0.628 ± 0.062 (p = 6e-5) |
+| | γ = 0.95 | 0.556 ± 0.088 (p = 0.003) | 0.676 ± 0.104 (p = 0.01) | 0.644 ± 0.059 (p = 0.37) | 0.684 ± 0.094 (p = 0.003) |
+| SAC-guided CEM | q99 | 0.188 ± 0.080 (p = 5e-7) | 0.176 ± 0.044 (p = 1e-5) | 0.156 ± 0.085 (p = 4e-4) | 0.224 ± 0.107 (p = 5e-5) |
+| | γ = 0.9 | 0.564 ± 0.079 (p = 4e-5) | 0.620 ± 0.084 (p = 0.002) | 0.548 ± 0.062 (p = 0.002) | 0.620 ± 0.119 (p = 0.003) |
+| | γ = 0.95 | 0.516 ± 0.069 (p = 0.002) | 0.596 ± 0.079 (p = 5e-4) | 0.452 ± 0.054 (p = 0.001) | 0.576 ± 0.110 (p = 6e-4) |
+
+- **Headline:** policy proposals don't let CEM spend less. At 25-step goals no agent-based method
+  matches the baseline at any budget; the closest are the new agents' proposals at I = 5 (0.600
+  and 0.644 vs 0.672, not significant). Only 25-step goals were swept, where the baseline is
+  strongest; the low-compute regime at 75-step goals, where the new agents win, is untested.
