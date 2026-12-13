@@ -64,7 +64,9 @@ Follows `.agents/rules/rl-research-repo-structure.md`. In this repo:
 
 ## Boundaries
 - Never edit `lewm/`: it is a byte-for-byte copy of upstream at a pinned commit.
-- Never commit datasets, checkpoints or run outputs.
+- Never commit datasets, checkpoints or run outputs. One exception, the owner's decision on
+  2026-12-13: the four evaluated agents' `checkpoint_best.pt` under `outputs/train_sac/`
+  (listed in the README), force-added past `.gitignore` so the eval configs work after a clone.
 - Ask first before adding a dependency or changing what `docs/algorithms.md` says the method is.
 
 ## Agent tooling

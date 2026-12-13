@@ -163,6 +163,17 @@ same 50 episodes as `lewm/eval.py` and matches it episode for episode (96%). Eve
 run writes its config, `metadata.json`, `metrics.json` (with per-episode results) and
 videos to `outputs/<script>/<experiment>/<timestamp>_<Slurm job id>/`.
 
+**Trained agents are in the repo.** The evaluations load these four checkpoints, committed
+at the paths the configs name (11.7 MB each; the training config is stored inside, so the
+file alone rebuilds the agent). With them, steps 3–5 run right after a clone, without step 1.
+
+| Agent | `checkpoint_best.pt` under `outputs/train_sac/` | Best iteration | Configs |
+|---|---|---|---|
+| c = max, progress reward (Eq. 3) | `pusht/2026-12-04_01-41-10_307352/` | 1 | `pusht_<method>*.yaml` |
+| c = q99, progress reward | `pusht_action_scale_q99/2026-12-04_02-03-38_307468/` | 2550 | `*_q99*.yaml` |
+| c = q99, distance reward (Eq. 11), γ = 0.9 | `pusht_reward_distance_gamma090/2026-12-12_22-10-07_311666/` | 1900 | `*_dist090*.yaml` |
+| c = q99, distance reward, γ = 0.95 | `pusht_reward_distance_gamma095/2026-12-12_22-10-07_311667/` | 2200 | `*_dist095*.yaml` |
+
 1. **Train SAC.** The first run encodes every dataset frame once into
    `$STABLEWM_HOME/latents/` (about an hour, ~1.8 GB), because random frame reads
    are slow; later runs load that file.
