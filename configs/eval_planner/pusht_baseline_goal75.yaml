@@ -55,5 +55,5 @@ cem:
 
 sac:
   run_directory: null  # no SAC agent
-  checkpoint: checkpoint_final.pt  # our choice: the agent at the end of training
+  checkpoint: checkpoint_best.pt  # the best validation success rate during training (decided 2026-12-12)
   discount: null  # γ for J; unused when scoring by cost

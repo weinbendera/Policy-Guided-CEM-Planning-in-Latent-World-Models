@@ -158,6 +158,7 @@ Hansen et al. (2024), paper and official code.
 | World-model context in guided planning | The newest latent only, as upstream's planner; the agent sees the tracked h-latent history | User, 2026-12-03: every CEM method then predicts exactly as the baseline does, so the ablations differ only in proposals and scoring |
 | LeWM + SAC alone | Closed loop: c · tanh(μ_φ) at every block | User, 2026-12-03: "act with π_φ directly" |
 | Compute sweep | N ∈ {75, 150, 300} (K = 30, I = 30); N_π ∈ {15, 30, 75} | Our choice, 2026-12-03: N_π as the roadmap; N halves twice from upstream's 300 while K stays below N |
+| Agent checkpoint for evaluation | `checkpoint_best.pt`: the highest validation success rate during training | User, 2026-12-12 |
 
 ## Open questions
 

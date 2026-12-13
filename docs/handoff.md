@@ -16,6 +16,12 @@ baseline, and what to try next. Symbols are as in `docs/notation.md`.
   c = q99 (3.011).
 - Every evaluation in the spec has run: 5 seeds × 50 test episodes per method and goal distance,
   plus the compute sweep.
+- Branch `integrate-main` merges Oliver's independent implementation of roadmap steps 1–4 (GitHub
+  `main`, 2026-12-12) into this code: the structure and validated code are kept, and his
+  generic-h imagination, replay-buffer checks, h = 1 guards, action-scale measurement and
+  evaluation checks are ported. The SAC agent's h stays 3; the code now also runs h = 1.
+- Evaluation now loads `checkpoint_best.pt` (decided 2026-12-12). Every agent result below used
+  `checkpoint_final.pt`, so the agent methods need re-evaluating before they are reported.
 - Headline: no agent-based method beats LeWM + CEM. Three causes are diagnosed below; none of them
   is the world model being wrong on the data it was trained on.
 

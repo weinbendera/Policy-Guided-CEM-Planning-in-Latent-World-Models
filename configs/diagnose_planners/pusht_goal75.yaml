@@ -48,11 +48,11 @@ cem:  # every CEM run uses the evaluation's settings
 agents:  # both trained agents (docs/algorithms.md, open question 1)
   - name: max
     run_directory: outputs/train_sac/pusht/2026-12-04_01-41-10_307352  # c = max (job 307352)
-    checkpoint: checkpoint_final.pt  # as the evaluation
+    checkpoint: checkpoint_best.pt  # the best validation success rate during training (decided 2026-12-12)
     discount: 0.99  # γ; equals sac.discount in configs/train_sac/pusht.yaml
   - name: q99
     run_directory: outputs/train_sac/pusht_action_scale_q99/2026-12-04_02-03-38_307468  # c = q99 (job 307468)
-    checkpoint: checkpoint_final.pt
+    checkpoint: checkpoint_best.pt  # the best validation success rate during training (decided 2026-12-12)
     discount: 0.99  # γ; equals sac.discount in configs/train_sac/pusht_action_scale_q99.yaml
 
 diagnostic:
