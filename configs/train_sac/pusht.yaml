@@ -17,7 +17,7 @@ device: cuda
 
 world_model:
   checkpoint: quentinll/lewm-pusht
-  history_size: ???  # h: 3 (§2) or 1; the open question in docs/algorithms.md decides it
+  history_size: 1  # h: the newest latent only, as the World gives (algorithms.md, State for SAC)
   image_size: 224  # LeWM ViT input
   latent_dim: 192  # D
   action_block: 5  # env steps per block; A = 5 × 2 = 10

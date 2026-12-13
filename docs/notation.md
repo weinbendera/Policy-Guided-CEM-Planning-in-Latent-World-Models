@@ -18,7 +18,7 @@ use for something else, give the new quantity a different symbol here and note i
 | H | Planning horizon, in action blocks | `horizon` | 5 |
 | D | Latent dimension | `latent_dim` | 192 |
 | A | Action-block dimension (frameskip × primitive action dim) | `action_dim` | 10 = 5 × 2 |
-| h | Predictor history length, in latents | `history_size` | 3 |
+| h | Latents in a decision state, the agent's input (the predictor's own context is 3, `predictor.num_frames`) | `history_size` | 1 |
 
 ## World model (frozen LeWM)
 

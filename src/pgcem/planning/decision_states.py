@@ -1,8 +1,8 @@
 """Decision states at evaluation, from the info dict `WorldModelPolicy` passes its solver.
 
-Every solver that consults an agent builds its decision states here, so how evaluation supplies
-the latent history is decided in one place: the open question in docs/algorithms.md ("How many
-frames the decision state holds at evaluation").
+Every solver that consults an agent builds its decision states here. The `World` gives one frame
+per environment, so agents act on h = 1 ("State for SAC" in docs/algorithms.md); a history
+longer than that would be built here.
 """
 
 from __future__ import annotations
@@ -25,7 +25,8 @@ def decision_states_from_info(
     """Encode each environment's frames and goal into the decision state an agent acts on.
 
     stable-worldmodel 0.1.1's `World` gives one frame per environment and no executed actions,
-    so only h = 1 can be built from it. Any other h raises until the open question is decided.
+    so only h = 1 can be built from it, the h agents train with ("State for SAC" in
+    docs/algorithms.md). Any other h raises.
 
     Args:
         world_model: The frozen LeWM.
@@ -53,7 +54,7 @@ def decision_states_from_info(
     if num_frames != history_size:
         raise ValueError(
             f"The agent needs h = {history_size} frames, the World gives {num_frames}: "
-            "see the open question in docs/algorithms.md."
+            "see 'State for SAC' in docs/algorithms.md."
         )
     if num_frames > 1:
         raise NotImplementedError("The info holds no executed action blocks to go with frames.")

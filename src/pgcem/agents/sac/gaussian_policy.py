@@ -1,8 +1,7 @@
 """Goal-conditioned SAC policy π_φ (docs/algorithms.md §2, Eq. 4).
 
-It acts on the latent history z_{t−h+1:t} (h = 3 in §2, the predictor's context, since one frame
-shows no velocity; h is the config's, pending the open question in docs/algorithms.md) and the
-goal latent z_g.
+It acts on the latent history z_{t−h+1:t} and the goal latent z_g. On Push-T h = 1, the newest
+latent only ("State for SAC" in docs/algorithms.md).
 """
 
 from __future__ import annotations

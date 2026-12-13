@@ -1,6 +1,6 @@
 """Push-T decision state: what the planner and agents condition on.
 
-Push-T sizes: D = 192, h = 3, A = 10 (5 primitive 2-d actions per block).
+Push-T sizes: D = 192, h = 1, A = 10 (5 primitive 2-d actions per block).
 """
 
 from __future__ import annotations

@@ -25,10 +25,9 @@ class AgentSolver:
     Use with `PlanConfig(horizon=1, receding_horizon=1)`, so the agent decides every block from
     a fresh observation.
 
-    Decision states come from `planning.decision_states.decision_states_from_info`: the frames
-    the `World` gives the policy, one in stable-worldmodel 0.1.1, so an agent trained on h > 1
-    latents cannot act here until the open question in docs/algorithms.md is decided; a
-    mismatch raises rather than pads.
+    Decision states come from `planning.decision_states.decision_states_from_info`: the one
+    frame the `World` gives the policy, so the agent must have been trained with h = 1 ("State
+    for SAC" in docs/algorithms.md).
 
     Args:
         world_model: The frozen LeWM.

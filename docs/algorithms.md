@@ -39,9 +39,11 @@ The environment executes the returned plan's first blocks (all H on Push-T), the
 ## 2. SAC inside the frozen world model
 
 Goal-conditioned SAC (Haarnoja et al., 2018) trained only on imagined transitions. One SAC step is
-one action block, so a_t ∈ ℝ^A and γ discounts per block. The policy and critics see the latent
-history, the predictor's context of h = 3 latents (one frame shows no velocity); in the equations
-below, z_t stands for that history z_{t−h+1:t}.
+one action block, so a_t ∈ ℝ^A and γ discounts per block. The policy and critics see the newest
+latent z_t only (h = 1), as the baseline plans from it ("State for SAC" in Decisions). Inside the
+world model, imagined rollouts and plan scoring still grow the predictor's 3-latent window from
+predicted latents, as upstream planning does. The code is generic in h (`history_size`, the
+history z_{t−h+1:t}); with h = 1 that history is z_t.
 
 **Eq. 3** r_t = d(z_t, z_g) − d(z_{t+1}, z_g), d(z, z′) = ‖z − z′‖²₂  (latent progress toward the
 goal, on the newest latent). d is Eq. 1's distance, so a plan's rewards telescope:
@@ -133,7 +135,7 @@ Hansen et al. (2024), paper and official code.
 | Question | Decision | Why |
 |---|---|---|
 | d in Eq. 3 | Squared L2 | LeWM's planning cost is squared L2 on the last latent (LeWM §3.2, Eq. 4); rewards then telescope to the baseline cost |
-| State for SAC | Latent history, h = 3 | LeWM's predictor uses h = 3 on Push-T (LeWM App. D); one frame shows no velocity |
+| State for SAC | Newest latent only, h = 1 (decided 2026-12-12) | stable-worldmodel 0.1.1's `World` gives policies one frame (no frame stacking; `PlanConfig.history_len` is unused), and upstream LeWM + CEM plans from it. h = 1 gives every method the baseline's information and keeps the baseline upstream's. It costs velocity, which one frame does not show; h = 3, the predictor's context, would need a frame-stacking wrapper for every method, the baseline included, and a re-check against LeWM's 96% |
 | Action scale c | Largest \|z-scored action\| in the dataset | Not in the paper; z-scoring is in `lewm/eval.py`. Measured in roadmap step 1 |
 | a_{t+H} in Eq. 10 | A policy sample | TD-MPC2's value estimate does the same (code, `_estimate_value`) |
 | Proposals per call | Drawn once, kept every iteration | TD-MPC2 (code, `_plan`) |
@@ -147,35 +149,4 @@ Hansen et al. (2024), paper and official code.
 
 ## Open questions
 
-### How many frames the decision state holds at evaluation (raised 2026-12-12)
-
-**Evidence.** stable-worldmodel 0.1.1's `World` gives the policy one frame per environment: its
-info arrays are `(num_envs, 1, ...)` (`EnvPool._stack_fresh`), it has no frame-stacking wrapper,
-and `WorldModelPolicy` never reads `PlanConfig.history_len`. So upstream LeWM + CEM, which our
-baseline reproduces bitwise, plans from z_t alone: `LeWM.rollout` takes its context length from
-`info["pixels"].size(2)` = 1 and builds the predictor's 3-latent window from predicted latents.
-The planner is also consulted only every 5 blocks (25 env steps), so it never sees the frames 5
-and 10 steps back. §2 instead conditions π_φ and Q on h = 3 real latents and the 2 action
-blocks between them ("State for SAC" in Decisions), which is what dataset windows give in
-training. The code is generic in the history length (`rollout_latents` matches `LeWM.rollout`
-for 1 and 3 context frames), so this changes configs and evaluation, not the algorithms.
-
-**Options.**
-1. *h = 1 for the agent.* π_φ and Q see z_t only, in training and at evaluation; imagined
-   rollouts still grow the predictor's window from predicted latents, as upstream planning
-   does. Every method sees the same information as the baseline, and evaluation stays
-   upstream's. The agent cannot read the agent's velocity from one frame.
-2. *h = 3 everywhere.* Add a wrapper that keeps the frames 5 and 10 steps back and the executed
-   action blocks, for every method including the baseline. Matches §2, but the baseline no
-   longer reproduces upstream and must be re-checked against LeWM's 96%.
-3. *h = 3 in training, padded at evaluation* (z_t repeated, zero action blocks, as `data`
-   pads at episode starts). No new wrapper, but π_φ and Q see histories at test time they
-   never saw in training.
-
-Blocks the SAC state size (step 3) and the guided planner's decision states (step 4). Step 3's
-code is generic in h, so the decision only sets `world_model.history_size` in
-`configs/train_sac/pusht.yaml` (`???` until then) and how evaluation builds decision states.
-Every solver that consults the agent (validation, `sac_only` and the guided planner) builds its
-decision states in `planning.decision_states.decision_states_from_info`, which accepts only the
-one frame the `World` gives: the agent methods run under option 1 and stop with an error
-otherwise. Options 2 and 3 change that one function (and, for option 2, the baseline's info).
+None at the moment.

@@ -131,7 +131,7 @@ def rollout_latents(
 
     latent_sequence = list(latents.unbind(dim=1))  # z_{t−h+1}, ..., z_t; then predictions
     for k in range(horizon):
-        first = max(0, context_size + k - max_history_size)  # truncate to the predictor's h
+        first = max(0, context_size + k - max_history_size)  # truncate to the predictor's context
         window = torch.stack(latent_sequence[first:], dim=1)
         window_actions = action_embeddings[:, first : context_size + k]
         latent_sequence.append(world_model.predict(window, window_actions)[:, -1])
