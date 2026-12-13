@@ -18,7 +18,7 @@ use for something else, give the new quantity a different symbol here and note i
 | H | Planning horizon, in action blocks | `horizon` | 5 |
 | D | Latent dimension | `latent_dim` | 192 |
 | A | Action-block dimension (frameskip × primitive action dim) | `action_dim` | 10 = 5 × 2 |
-| h | Predictor history length, in latents | `history_size` | 3 |
+| h | Latents in a decision state, the agent's input; the predictor's own context, which imagination and plan scoring grow to, is 3 (`world_model.history_size`) | `history_size` | 3 |
 
 ## World model (frozen LeWM)
 
@@ -54,6 +54,9 @@ use for something else, give the new quantity a different symbol here and note i
 | μ_φ, σ_φ | Mean and std of the policy's pre-tanh Gaussian | `policy_mean`, `policy_std` | (B, A) |
 | c | Action scale: a = c · tanh(u), Eq. 4; the largest \|z-scored action\| in the dataset | `action_scale` | 9.836 |
 | ε | Standard normal noise for reparameterized sampling | `noise` | (B, A) |
+| u_t | Pre-tanh Gaussian sample, u_t = μ_φ + σ_φ ⊙ ε, Eq. 4 | `pre_tanh_actions` | (B, A) |
+| log π_φ(a \| z, z_g) | Log-probability of a squashed action, Eq. 4 | `log_probabilities` | (B,) |
+| a′, ã | Policy samples at z_{t+1} (critic target, Eq. 5) and at z_t (actor loss, Eq. 7) | `next_actions`, `sampled_actions` | (B, A) |
 | Q₁, Q₂ | Twin critics with parameters θ₁, θ₂ | `critics` | |
 | Q̄₁, Q̄₂ | Target critics with parameters θ̄₁, θ̄₂ | `target_critics` | |
 | y | Critic target, Eq. 5 | `critic_targets` | (B,) |

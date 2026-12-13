@@ -70,13 +70,21 @@ class ReplayBuffer:
         """Append a batch of transitions, overwriting the oldest when full.
 
         Args:
-            transitions: The batch to store.
+            transitions: The batch to store; moved to the buffer's device.
+
+        Raises:
+            ValueError: If the batch is larger than the buffer.
         """
         num_transitions = transitions.rewards.shape[0]
-        indices = (self._next_index + torch.arange(num_transitions)) % self.capacity
+        if num_transitions > self.capacity:
+            raise ValueError(
+                f"A batch of {num_transitions} transitions does not fit in {self.capacity}."
+            )
+        device = self._storage.rewards.device
+        indices = (self._next_index + torch.arange(num_transitions, device=device)) % self.capacity
         for field in dataclasses.fields(Transitions):
-            getattr(self._storage, field.name)[indices.to(self._storage.rewards.device)] = getattr(
-                transitions, field.name
+            getattr(self._storage, field.name)[indices] = getattr(transitions, field.name).to(
+                device
             )
         self._next_index = (self._next_index + num_transitions) % self.capacity
         self._size = min(self._size + num_transitions, self.capacity)

@@ -48,7 +48,8 @@ def main(config: omegaconf.DictConfig) -> None:
     world_model = world_model_lib.load_frozen_world_model(
         checkpoint=config.world_model.checkpoint, device=config.device
     )
-    assert world_model_lib.history_size(world_model) == config.world_model.history_size
+    # h may be shorter than the predictor's context; imagination grows the predictor's window
+    assert config.world_model.history_size <= world_model_lib.history_size(world_model)
     dataset = data.load_dataset(
         name=config.dataset.name,
         keys_to_cache=list(config.dataset.keys_to_cache),

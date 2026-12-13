@@ -119,7 +119,8 @@ class HistoryWorldModelPolicy(swm.policy.WorldModelPolicy):
                 blocks.append(np.concatenate(block))
             else:
                 blocks.append(np.zeros(self.action_block * primitive_dim, dtype=np.float32))
-        action_history = np.stack(blocks).astype(np.float32)
+        block_dim = self.action_block * primitive_dim  # A
+        action_history = np.array(blocks, dtype=np.float32).reshape(-1, block_dim)  # h = 1: (0, A)
         return action_history
 
     def get_action(self, info_dict: dict, **kwargs: Any) -> np.ndarray:  # noqa: ANN401

@@ -102,6 +102,31 @@ def fit_normalizers(
     return normalizers
 
 
+def normalized_action_scale(
+    dataset: swm.data.HDF5Dataset,
+    action_normalizer: preprocessing.StandardScaler,
+    quantile: float,
+) -> float:
+    """c, a quantile of |z-scored action| over the dataset (Eq. 4), to set `policy.action_scale`.
+
+    `quantile` = 1 gives the largest, the spec's c (9.836 on Push-T); 0.99 gives the q99 variant
+    (3.011). Measured once per dataset: `c · tanh` then covers that share of the dataset's
+    actions, in the space CEM searches.
+
+    Args:
+        dataset: The offline dataset.
+        action_normalizer: The `action` normalizer from `fit_normalizers`.
+        quantile: Which quantile of |z-scored action|, over every row and action dimension.
+
+    Returns:
+        c (rows with a NaN left out, as in the fit).
+    """
+    actions = dataset.get_col_data("action")
+    actions = actions[~np.isnan(actions).any(axis=1)]
+    action_scale = float(np.quantile(np.abs(action_normalizer.transform(actions)), quantile))  # c
+    return action_scale
+
+
 def split_episodes(
     dataset: swm.data.HDF5Dataset,
     validation_fraction: float,
@@ -272,9 +297,10 @@ def load_action_history(
     action_rows = block_start_rows[..., None] + np.arange(action_block)  # (B, h − 1, block)
     primitive_actions = dataset.get_col_data("action")[action_rows]  # (B, h − 1, block, 2)
     primitive_dim = primitive_actions.shape[-1]
-    normalized_actions = action_normalizer.transform(
-        primitive_actions.reshape(-1, primitive_dim)
-    ).reshape(primitive_actions.shape)
+    normalized_actions = primitive_actions.reshape(-1, primitive_dim)
+    if len(normalized_actions) > 0:  # h = 1 has no blocks, and sklearn rejects empty input
+        normalized_actions = action_normalizer.transform(normalized_actions)
+    normalized_actions = normalized_actions.reshape(primitive_actions.shape)
     normalized_actions[~is_inside_episode[:, :-1]] = 0.0
     action_history = torch.from_numpy(
         normalized_actions.reshape(len(rows), history_size - 1, action_block * primitive_dim)
