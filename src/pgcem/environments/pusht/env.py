@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 import stable_worldmodel as swm
 import torch
 from stable_worldmodel.wm import lewm
@@ -12,6 +13,7 @@ from pgcem.environments.base import env as base_env
 from pgcem.environments.base import obs as base_obs
 from pgcem.environments.pusht import decision_state as decision_state_lib
 from pgcem.environments.pusht import metrics as pusht_metrics
+from pgcem.environments.pusht import state as pusht_state
 
 
 class PushTEnvironment(base_env.Environment):
@@ -23,37 +25,58 @@ class PushTEnvironment(base_env.Environment):
     @property
     def gym_id(self) -> str:
         """`swm/PushT-v1`."""
-        raise NotImplementedError
+        name = "swm/PushT-v1"
+        return name
 
     @property
     def primitive_action_dim(self) -> int:
-        """2: the agent's target position."""
-        raise NotImplementedError
+        """2: the move of the agent's target position, relative and in [−1, 1]."""
+        return 2
 
-    def make_world(
-        self, num_envs: int, max_episode_steps: int, image_size: int, seed: int
-    ) -> swm.World:
+    def make_world(self, num_envs: int, max_episode_steps: int, image_size: int) -> swm.World:
         """`swm.World(env_name=gym_id, ...)`, as `lewm/eval.py` builds it.
 
         Args:
             num_envs: Parallel environments.
             max_episode_steps: Step limit; upstream uses 2 × eval_budget.
             image_size: 224.
-            seed: Environment seed.
 
         Returns:
             The world, without a policy set.
         """
-        raise NotImplementedError
+        world = swm.World(
+            env_name=self.gym_id,
+            num_envs=num_envs,
+            max_episode_steps=max_episode_steps,
+            image_shape=(image_size, image_size),
+        )
+        return world
 
     @property
     def metrics(self) -> pusht_metrics.PushTEpisodeMetrics:
         """`PushTEpisodeMetrics`."""
-        raise NotImplementedError
+        episode_metrics = pusht_metrics.PushTEpisodeMetrics()
+        return episode_metrics
+
+    def states_from_array(self, array: np.ndarray) -> pusht_state.PushTState:
+        """`PushTState.from_array`.
+
+        Args:
+            array: Flat states. Shape (B, 7).
+
+        Returns:
+            The states.
+        """
+        states = pusht_state.PushTState.from_array(array)
+        return states
 
     def evaluation_callables(self) -> list[dict[str, Any]]:
         """Upstream's resets: `_set_state` from `state`, `_set_goal_state` from `goal_state`."""
-        raise NotImplementedError
+        callables = [
+            {"method": "_set_state", "args": {"state": {"value": "state"}}},
+            {"method": "_set_goal_state", "args": {"goal_state": {"value": "goal_state"}}},
+        ]
+        return callables
 
     def decision_state(
         self,
@@ -71,4 +94,9 @@ class PushTEnvironment(base_env.Environment):
         Returns:
             The decision state.
         """
-        raise NotImplementedError
+        decision_state = decision_state_lib.PushTDecisionState.from_observation(
+            world_model=world_model,
+            observation=observation,
+            action_history=action_history,
+        )
+        return decision_state

@@ -5,6 +5,7 @@ from __future__ import annotations
 import abc
 from typing import Any
 
+import numpy as np
 import stable_worldmodel as swm
 import torch
 from stable_worldmodel.wm import lewm
@@ -12,6 +13,7 @@ from stable_worldmodel.wm import lewm
 from pgcem.environments.base import decision_state as base_decision_state
 from pgcem.environments.base import metrics as base_metrics
 from pgcem.environments.base import obs as base_obs
+from pgcem.environments.base import state as base_state
 
 
 class Environment(abc.ABC):
@@ -32,16 +34,15 @@ class Environment(abc.ABC):
         """Dimension of one environment action (before grouping into blocks)."""
 
     @abc.abstractmethod
-    def make_world(
-        self, num_envs: int, max_episode_steps: int, image_size: int, seed: int
-    ) -> swm.World:
+    def make_world(self, num_envs: int, max_episode_steps: int, image_size: int) -> swm.World:
         """Create the vectorized stable-worldmodel `World` for evaluation.
+
+        Unseeded, as upstream: dataset evaluation resets every env to a dataset state.
 
         Args:
             num_envs: Parallel environments.
             max_episode_steps: Step limit per episode.
             image_size: Rendered frame size, matching the world model's input.
-            seed: Environment seed.
 
         Returns:
             The world, without a policy set.
@@ -51,6 +52,17 @@ class Environment(abc.ABC):
     @abc.abstractmethod
     def metrics(self) -> base_metrics.EpisodeMetrics:
         """How this task scores finished episodes, for validation and test alike."""
+
+    @abc.abstractmethod
+    def states_from_array(self, array: np.ndarray) -> base_state.State:
+        """Wrap flat simulator states (the env's and the dataset's `state`) in this task's type.
+
+        Args:
+            array: Flat states. Shape (B, state_dim).
+
+        Returns:
+            The states, for `metrics` and for success tests.
+        """
 
     @abc.abstractmethod
     def evaluation_callables(self) -> list[dict[str, Any]]:

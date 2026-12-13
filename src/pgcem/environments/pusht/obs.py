@@ -39,4 +39,9 @@ class PushTObservation(base_obs.Observation):
         Returns:
             The observation.
         """
-        raise NotImplementedError
+        observation = cls(
+            pixels=info["pixels"],
+            goal_pixels=info["goal"],
+            proprio=info["proprio"],
+        )
+        return observation

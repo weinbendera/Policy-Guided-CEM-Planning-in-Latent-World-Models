@@ -43,11 +43,54 @@ class PushTState(base_state.State):
         Returns:
             The state.
         """
-        raise NotImplementedError
+        array = np.asarray(array, dtype=np.float64)
+        state = cls(
+            agent_positions=array[:, 0:2],
+            block_positions=array[:, 2:4],
+            block_angles=array[:, 4],
+            agent_velocities=array[:, 5:7],
+        )
+        return state
 
     def to_array(self) -> np.ndarray:
         """Flat states in the env's layout. Shape (B, 7)."""
-        raise NotImplementedError
+        array = np.concatenate(
+            [
+                self.agent_positions,
+                self.block_positions,
+                self.block_angles[:, None],
+                self.agent_velocities,
+            ],
+            axis=1,
+        )
+        return array
+
+    def position_errors(self, goal: PushTState) -> np.ndarray:
+        """‖(agent, block) positions − goal's‖, the quantity `PushT.eval_state` thresholds.
+
+        Args:
+            goal: Goal states.
+
+        Returns:
+            Distances in board pixels. Shape (B,).
+        """
+        positions = np.concatenate([self.agent_positions, self.block_positions], axis=1)
+        goal_positions = np.concatenate([goal.agent_positions, goal.block_positions], axis=1)
+        errors = np.linalg.norm(positions - goal_positions, axis=1)
+        return errors
+
+    def angle_errors(self, goal: PushTState) -> np.ndarray:
+        """Block-angle difference to the goal, wrapped to [0, π] as `PushT.eval_state` does.
+
+        Args:
+            goal: Goal states.
+
+        Returns:
+            Angle differences in radians. Shape (B,).
+        """
+        differences = np.abs(goal.block_angles - self.block_angles)
+        errors = np.minimum(differences, 2 * np.pi - differences)
+        return errors
 
     def is_success(self, goal: base_state.State) -> np.ndarray:
         """The env's own test (`PushT.eval_state`), vectorized.
@@ -61,4 +104,7 @@ class PushTState(base_state.State):
         Returns:
             Success flags. Shape (B,), bool.
         """
-        raise NotImplementedError
+        successes = (self.position_errors(goal) < POSITION_TOLERANCE) & (
+            self.angle_errors(goal) < ANGLE_TOLERANCE
+        )
+        return successes

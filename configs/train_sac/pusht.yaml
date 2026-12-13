@@ -40,7 +40,7 @@ imagination:
 policy:
   hidden_dim: 256  # SAC Table 1
   num_hidden_layers: 2  # SAC Table 1
-  action_scale: ???  # c = max |z-scored action| in the dataset; measure it (roadmap step 1)
+  action_scale: ???  # c = max |z-scored action| in the dataset: data.largest_normalized_action (step 1)
   log_std_bounds: [-5.0, 2.0]  # our choice; not in the spec, marked DEVIATION in code
 
 critic:

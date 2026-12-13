@@ -6,8 +6,10 @@ Configs name an environment by its key here (`environment.name: pusht`).
 from __future__ import annotations
 
 from pgcem.environments.base import env as base_env
+from pgcem.environments.pusht import env as pusht_env
 
-ENVIRONMENT_NAMES = ("pusht",)  # keys accepted by `make_environment`
+_NAME_TO_ENVIRONMENT = {"pusht": pusht_env.PushTEnvironment}
+ENVIRONMENT_NAMES = tuple(_NAME_TO_ENVIRONMENT)  # keys accepted by `make_environment`
 
 
 def make_environment(name: str) -> base_env.Environment:
@@ -18,5 +20,11 @@ def make_environment(name: str) -> base_env.Environment:
 
     Returns:
         The environment.
+
+    Raises:
+        ValueError: If `name` is not registered.
     """
-    raise NotImplementedError
+    if name not in _NAME_TO_ENVIRONMENT:
+        raise ValueError(f"Unknown environment {name!r}; expected one of {ENVIRONMENT_NAMES}.")
+    environment = _NAME_TO_ENVIRONMENT[name]()
+    return environment

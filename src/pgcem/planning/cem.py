@@ -27,7 +27,19 @@ def sample_gaussian_candidates(
     Returns:
         Candidate plans, the first equal to μ. Shape (B, num_samples, H, A).
     """
-    raise NotImplementedError
+    batch_size, horizon, action_dim = action_mean.shape  # B, H, A
+    noise = torch.randn(
+        batch_size,
+        num_samples,
+        horizon,
+        action_dim,
+        generator=generator,
+        device=action_mean.device,
+        dtype=action_mean.dtype,
+    )  # ε, (B, N, H, A)
+    candidates = noise * action_std.unsqueeze(1) + action_mean.unsqueeze(1)  # (B, N, H, A)
+    candidates[:, 0] = action_mean
+    return candidates
 
 
 def select_elites(
@@ -47,7 +59,14 @@ def select_elites(
     Returns:
         The elites. Shape (B, K, H, A).
     """
-    raise NotImplementedError
+    _, elite_indices = torch.topk(scores, k=num_elites, dim=1, largest=maximize)  # (B, K)
+    batch_indices = (
+        torch.arange(candidates.shape[0], device=candidates.device)
+        .unsqueeze(1)
+        .expand(-1, num_elites)
+    )  # (B, K)
+    elites = candidates[batch_indices, elite_indices]  # (B, K, H, A)
+    return elites
 
 
 def refit_action_distribution(elites: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -63,4 +82,6 @@ def refit_action_distribution(elites: torch.Tensor) -> tuple[torch.Tensor, torch
     Returns:
         μ and σ, each of shape (B, H, A).
     """
-    raise NotImplementedError
+    action_mean = elites.mean(dim=1)  # μ, (B, H, A)
+    action_std = elites.std(dim=1)  # σ, (B, H, A)
+    return action_mean, action_std

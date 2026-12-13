@@ -6,8 +6,13 @@ conditions on the last h latents and action blocks (docs/algorithms.md §1). Nev
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+import stable_pretraining as spt
+import stable_worldmodel as swm
 import torch
 from stable_worldmodel.wm import lewm
+from torchvision.transforms import v2
 
 from pgcem.environments.base import decision_state as base_decision_state
 
@@ -25,7 +30,35 @@ def load_frozen_world_model(checkpoint: str, device: str) -> lewm.LeWM:
     Returns:
         The frozen model. Keep its parameters out of every optimizer.
     """
-    raise NotImplementedError
+    world_model = swm.wm.utils.load_pretrained(checkpoint)
+    world_model = world_model.to(device)
+    world_model = world_model.eval()
+    world_model.requires_grad_(False)
+    world_model.interpolate_pos_encoding = True
+    return world_model
+
+
+def make_image_transform(image_size: int) -> Callable[[torch.Tensor], torch.Tensor]:
+    """The frame preprocessing LeWM was trained with (`img_transform` in `lewm/eval.py`).
+
+    Converts a uint8 image to float in [0, 1], normalizes it with ImageNet statistics, and
+    resizes it to the encoder's input size.
+
+    Args:
+        image_size: The ViT input size, 224.
+
+    Returns:
+        A transform from a (3, H, W) uint8 image to a (3, image_size, image_size) float tensor.
+    """
+    transform = v2.Compose(
+        [
+            v2.ToImage(),
+            v2.ToDtype(torch.float32, scale=True),
+            v2.Normalize(**spt.data.dataset_stats.ImageNet),
+            v2.Resize(size=image_size),
+        ]
+    )
+    return transform
 
 
 def encode_observations(world_model: lewm.LeWM, pixels: torch.Tensor) -> torch.Tensor:

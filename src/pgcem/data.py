@@ -5,6 +5,7 @@ Dataset steps are environment steps; one action block is `action_block` (5) of t
 
 from __future__ import annotations
 
+import pathlib
 from collections.abc import Callable
 
 import numpy as np
@@ -26,7 +27,33 @@ def load_dataset(
     Returns:
         The dataset.
     """
-    raise NotImplementedError
+    cache_root = pathlib.Path(cache_dir or swm.data.utils.get_cache_dir())
+    dataset = swm.data.HDF5Dataset(name, keys_to_cache=list(keys_to_cache), cache_dir=cache_root)
+    return dataset
+
+
+def episode_column(dataset: swm.data.HDF5Dataset) -> str:
+    """The column holding each row's episode index: `episode_idx`, or `ep_idx` in older data."""
+    column = "episode_idx" if "episode_idx" in dataset.column_names else "ep_idx"
+    return column
+
+
+def episode_lengths(dataset: swm.data.HDF5Dataset, episodes: np.ndarray) -> np.ndarray:
+    """Steps in each episode, as `lewm/eval.py`'s `get_episodes_length`: max `step_idx` + 1.
+
+    Args:
+        dataset: The offline dataset.
+        episodes: Episode indices. Shape (E,).
+
+    Returns:
+        Their lengths in environment steps. Shape (E,).
+    """
+    row_episodes = dataset.get_col_data(episode_column(dataset))
+    row_steps = dataset.get_col_data("step_idx")
+    last_steps = np.full(int(row_episodes.max()) + 1, -1, dtype=np.int64)
+    np.maximum.at(last_steps, row_episodes.astype(np.int64), row_steps.astype(np.int64))
+    lengths = last_steps[np.asarray(episodes, dtype=np.int64)] + 1
+    return lengths
 
 
 def fit_normalizers(
@@ -35,7 +62,8 @@ def fit_normalizers(
     """Fit a z-scoring normalizer per column, exactly as `lewm/eval.py` does.
 
     CEM searches, and agents act, in the z-scored action space these define. Goal
-    columns (`goal_<key>`) share their key's normalizer; `pixels` is skipped.
+    columns (`goal_<key>`) share their key's normalizer; `pixels` is skipped. As upstream,
+    `action` gets no goal alias, and rows with a NaN are left out of the fit.
 
     Args:
         dataset: The offline dataset.
@@ -44,7 +72,39 @@ def fit_normalizers(
     Returns:
         Normalizers keyed by column name, including the `goal_` aliases.
     """
-    raise NotImplementedError
+    normalizers: dict[str, preprocessing.StandardScaler] = {}
+    for key in keys:
+        if key == "pixels":
+            continue
+        column = dataset.get_col_data(key)
+        column = column[~np.isnan(column).any(axis=1)]
+        normalizer = preprocessing.StandardScaler()
+        normalizer.fit(column)
+        normalizers[key] = normalizer
+        if key != "action":
+            normalizers[f"goal_{key}"] = normalizer
+    return normalizers
+
+
+def largest_normalized_action(
+    dataset: swm.data.HDF5Dataset, action_normalizer: preprocessing.StandardScaler
+) -> float:
+    """c, the largest |z-scored action| in the dataset (Eq. 4), to set `policy.action_scale`.
+
+    Measured once per dataset (roadmap step 1): `c · tanh` then covers every action the data
+    holds, in the space CEM searches.
+
+    Args:
+        dataset: The offline dataset.
+        action_normalizer: The `action` normalizer from `fit_normalizers`.
+
+    Returns:
+        c, over every row and action dimension (rows with a NaN left out, as in the fit).
+    """
+    actions = dataset.get_col_data("action")
+    actions = actions[~np.isnan(actions).any(axis=1)]
+    action_scale = float(np.abs(action_normalizer.transform(actions)).max())  # c
+    return action_scale
 
 
 def split_episodes(
@@ -69,7 +129,16 @@ def split_episodes(
     Returns:
         Episode indices keyed `train`, `validation` and `test`; disjoint, covering every episode.
     """
-    raise NotImplementedError
+    episodes = np.unique(dataset.get_col_data(episode_column(dataset)))
+    shuffled = np.random.default_rng(seed).permutation(episodes)
+    num_test = round(test_fraction * len(episodes))
+    num_validation = round(validation_fraction * len(episodes))
+    splits = {
+        "test": np.sort(shuffled[:num_test]),
+        "validation": np.sort(shuffled[num_test : num_test + num_validation]),
+        "train": np.sort(shuffled[num_test + num_validation :]),
+    }
+    return splits
 
 
 def sample_start_and_goal_rows(

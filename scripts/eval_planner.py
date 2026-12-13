@@ -9,8 +9,19 @@ Configs are in `configs/eval_planner/`; the method is the config's `method` fiel
 
 from __future__ import annotations
 
-import hydra
-import omegaconf
+import os
+
+# Before stable-worldmodel or pgcem are imported: headless rendering on ROSIE (as lewm/eval.py).
+os.environ["MUJOCO_GL"] = "egl"
+
+import hydra  # noqa: E402
+import omegaconf  # noqa: E402
+import stable_worldmodel as swm  # noqa: E402
+
+from pgcem import data, environments, runs  # noqa: E402
+from pgcem import world_model as world_model_lib  # noqa: E402
+from pgcem.evaluation import evaluate  # noqa: E402
+from pgcem.planning import solver as solver_lib  # noqa: E402
 
 
 @hydra.main(version_base=None, config_path="../configs/eval_planner", config_name=None)
@@ -18,11 +29,10 @@ def main(config: omegaconf.DictConfig) -> None:
     """Run the evaluation episodes for the configured method and save its metrics.
 
     Steps, each calling `pgcem`:
-    1. Set `os.environ["MUJOCO_GL"] = "egl"` at the very top of this file, before importing
-       `pgcem` or stable-worldmodel (headless rendering on ROSIE; `lewm/eval.py` does the same).
-    2. `runs.save_run_metadata`; `runs.make_generators` from `config.seed`.
-    3. `environments.make_environment(config.environment.name)`; load the frozen world model
+    1. `runs.save_run_metadata`; `runs.make_generators` from `config.seed`.
+    2. `environments.make_environment(config.environment.name)`; load the frozen world model
        (`world_model`), the dataset and its normalizers (`data`).
+    3. Draw the evaluation episodes from the configured split (`evaluate`).
     4. Build the solver for `config.method`: `planning.solver.GuidedCEMSolver`, with or without
        the agent (`agents.sac.agent.SACAgent`) loaded from `config.sac.run_directory`; for
        `sac_only`, a policy that acts with `agent.act` instead.
@@ -32,8 +42,87 @@ def main(config: omegaconf.DictConfig) -> None:
 
     Args:
         config: The composed experiment config.
+
+    Raises:
+        ValueError: If the environment count differs from the episode count.
+        NotImplementedError: For the agent-based methods, until roadmap step 4.
     """
-    raise NotImplementedError
+    if config.environment.num_envs != config.evaluation.num_episodes:
+        raise ValueError("Dataset evaluation runs one environment per episode.")
+    run_directory = runs.current_run_directory()
+    runs.save_run_metadata(run_directory, config)
+    rng, generator = runs.make_generators(seed=config.seed, device=config.device)
+
+    environment = environments.make_environment(config.environment.name)
+    world_model = world_model_lib.load_frozen_world_model(
+        checkpoint=config.world_model.checkpoint, device=config.device
+    )
+    dataset = data.load_dataset(
+        name=config.dataset.name,
+        keys_to_cache=list(config.dataset.keys_to_cache),
+        cache_dir=config.dataset.cache_dir,
+    )
+    normalizers = data.fit_normalizers(dataset, keys=list(config.dataset.keys_to_cache))
+
+    if config.evaluation.episode_split == "all":
+        candidate_episodes = None  # upstream's protocol
+    else:
+        splits = data.split_episodes(
+            dataset,
+            validation_fraction=config.dataset.split.validation_fraction,
+            test_fraction=config.dataset.split.test_fraction,
+            seed=config.dataset.split.seed,
+        )
+        candidate_episodes = splits[config.evaluation.episode_split]
+    episode_indices, start_steps = evaluate.sample_evaluation_episodes(
+        dataset,
+        episode_indices=candidate_episodes,
+        num_episodes=config.evaluation.num_episodes,
+        goal_offset_steps=config.evaluation.goal_offset_steps,
+        rng=rng,
+    )
+
+    if config.method != "baseline":
+        raise NotImplementedError(f"Method {config.method!r} is roadmap step 4.")
+    solver = solver_lib.GuidedCEMSolver(
+        world_model=world_model,
+        environment=environment,
+        num_samples=config.cem.num_samples,
+        num_elites=config.cem.num_elites,
+        num_iterations=config.cem.num_iterations,
+        initial_action_std=config.cem.initial_action_std,
+        batch_size=config.cem.batch_size,
+        generator=generator,
+        device=config.device,
+        agent=None,
+        num_policy_samples=config.cem.num_policy_samples,
+        score_with_values=config.cem.scoring == "objective",
+        discount=config.sac.discount,
+    )
+    image_transform = world_model_lib.make_image_transform(config.world_model.image_size)
+    policy = swm.policy.WorldModelPolicy(
+        solver=solver,
+        config=swm.PlanConfig(**config.planning),
+        process=normalizers,
+        transform={"pixels": image_transform, "goal": image_transform},
+    )
+    world = environment.make_world(
+        num_envs=config.environment.num_envs,
+        max_episode_steps=2 * config.evaluation.eval_budget,  # as lewm/eval.py
+        image_size=config.world_model.image_size,
+    )
+    world.set_policy(policy)
+    evaluate.evaluate_policy(
+        world=world,
+        environment=environment,
+        dataset=dataset,
+        episode_indices=episode_indices,
+        start_steps=start_steps,
+        goal_offset_steps=config.evaluation.goal_offset_steps,
+        eval_budget=config.evaluation.eval_budget,
+        output_directory=run_directory,
+        save_videos=config.evaluation.save_videos,
+    )
 
 
 if __name__ == "__main__":

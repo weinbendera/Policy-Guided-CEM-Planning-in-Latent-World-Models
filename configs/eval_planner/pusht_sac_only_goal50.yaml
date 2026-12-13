@@ -49,6 +49,7 @@ cem:
   num_elites: 30  # K, upstream
   num_iterations: 30  # I, upstream
   initial_action_std: 1.0  # σ₀, upstream var_scale
+  batch_size: 1  # environments planned together; upstream solver/cem.yaml (1, so noise draws match)
   num_policy_samples: 0  # N_π: no policy proposals
   scoring: cost  # cost = C (Eq. 1) | objective = J (Eq. 10)
 
