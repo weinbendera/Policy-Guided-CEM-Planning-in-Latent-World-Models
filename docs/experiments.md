@@ -329,3 +329,95 @@ same goal distance (0.876 / 0.444 / 0.188, E3); **bold** marks a method above th
   matches the baseline at any budget; the closest are the new agents' proposals at I = 5 (0.600
   and 0.644 vs 0.672, not significant). Only 25-step goals were swept, where the baseline is
   strongest; the low-compute regime at 75-step goals, where the new agents win, is untested.
+
+## E12. Low-compute CEM at every goal distance: N = 50
+
+- **Purpose:** test whether the agent lets CEM run on a small budget at the goal distances where
+  it helps. E11 swept only 25-step goals. The question asked was N = 50 with N_π = 15 or 25.
+- **Configs:** `pusht_baseline{,_goal50,_goal75}.yaml` and the γ = 0.9 distance-reward agent's
+  `pusht_{critic_only,proposals_only,guided_cem}_dist090{,_goal50,_goal75}.yaml`, overriding
+  `cem.num_samples=50 cem.num_elites=5 cem.num_policy_samples=0|15|25`. K = 5 keeps upstream's
+  K/N = 10% (E6 and E11 kept K = 30 at N = 75 and 150). I = 30. Seeds 1–5.
+- **Runs:** jobs 312102–312191 (teaching partition, commit ffcc73f), each in its config's folder
+  beside the N = 300 runs.
+- **Results (2026-12-13):** p is against LeWM + CEM at N = 50, paired by seed. The N = 300 row
+  repeats E3 for comparison. Planning takes ≈ 0.55 s per decision at N = 50 for every method
+  (0.52 s for the baseline to 0.60 s for guided CEM), against ≈ 1.95 s at N = 300.
+
+| Method | N | N_π | 25-step goals | 50-step goals | 75-step goals |
+|---|---|---|---|---|---|
+| LeWM + CEM | 300 | 0 | 0.876 ± 0.041 | 0.444 ± 0.057 | 0.188 ± 0.048 |
+| LeWM + CEM | 50 | 0 | 0.784 ± 0.059 | 0.332 ± 0.062 | 0.136 ± 0.098 |
+| Critic only | 50 | 0 | 0.688 ± 0.102 (p = 0.035) | 0.452 ± 0.051 (p = 0.012) | 0.352 ± 0.100 (p = 3e-5) |
+| Proposals only | 50 | 15 | 0.580 ± 0.050 (p = 0.002) | 0.296 ± 0.069 (p = 0.34) | 0.280 ± 0.072 (p = 8e-4) |
+| | 50 | 25 | 0.544 ± 0.079 (p = 5e-4) | 0.296 ± 0.069 (p = 0.48) | 0.260 ± 0.072 (p = 0.011) |
+| SAC-guided CEM | 50 | 15 | 0.540 ± 0.030 (p = 8e-5) | 0.296 ± 0.090 (p = 0.45) | 0.280 ± 0.074 (p = 0.014) |
+| | 50 | 25 | 0.516 ± 0.054 (p = 4e-5) | 0.292 ± 0.048 (p = 0.047) | 0.244 ± 0.085 (p = 0.067) |
+
+- Against LeWM + CEM at N = 300: critic only at N = 50 ties it at 50-step goals (0.452 vs 0.444,
+  p = 0.62) and beats it at 75 (0.352 vs 0.188, p = 0.007); proposals only (N_π = 15) beats it
+  at 75 (0.280, p = 0.013). Critic only loses little from N = 300 to N = 50 (p = 0.49 / 0.75 /
+  0.15 at 25 / 50 / 75 steps).
+- Adding proposals to critic scoring lowers success at N = 50 (guided, N_π = 15, against critic
+  only: p = 0.013 / 0.006 / 0.09). N_π = 25 is never better than 15 (p ≥ 0.19).
+- **Headline:** at 75-step goals, every agent-based method at N = 50 beats LeWM + CEM at N = 50,
+  and critic only beats LeWM + CEM at N = 300 with about a quarter of its planning time. At
+  50-step goals only critic scoring helps; at 25-step goals nothing does. The gain comes from
+  the critic, not from the actor's proposals.
+
+## E13. Budget × actor-share sweep at every goal distance
+
+- **Purpose:** map where the agent helps CEM as the budget shrinks: every CEM method at five
+  budgets, with the actor providing 10%, 30% or 50% of the candidates, at 25, 50 and 75-step
+  goals. Extends E12 (N = 50) to N ∈ {30, 50, 100, 150, 300}.
+- **Configs:** `pusht_baseline{,_goal50,_goal75}.yaml` and the γ = 0.9 agent's
+  `pusht_{critic_only,proposals_only,guided_cem}_dist090{,_goal50,_goal75}.yaml`, overriding
+  `cem.num_samples=N cem.num_elites=N/10 cem.num_policy_samples=N_π`. N_π = 0 for the baseline
+  and critic only; N_π ∈ {10, 30, 50}% of N (3/9/15, 5/15/25, 10/30/50, 15/45/75, 30/90/150) for
+  proposals only and guided CEM. I = 30. Seeds 1–5. Settings E3, E10 and E12 already ran are
+  reused (N = 300 with N_π = 0; every N = 50 setting except N_π = 5).
+- **Runs:** jobs 312207–312686 (teaching partition, commit ffcc73f), each in its config's
+  folder beside the earlier runs. `plotting.success_rate_table` keeps K, H and blocks executed
+  in its key, so the N = 150 runs here (K = 15) don't merge with E3's and E11's (K = 30).
+- **Reproducibility check (2026-12-13):** three reruns of E12's proposals-only N = 50, seed 1
+  gave 0.62, 0.62 and 0.60 (E12: 0.62); the 0.60 run differs in 3 of 50 episodes. A seed
+  reproduces to within a few episodes, not bit-for-bit (GPU nondeterminism).
+- **Results (2026-12-13):** success (%) as mean ± 95% CI; p is against LeWM + CEM at the same N,
+  paired by seed. Proposals and guided CEM use N_π = 30% of N here (9, 15, 30, 45, 90). Planning
+  takes ≈ 0.55 s per decision at N = 30 and 50 (fixed overhead dominates below N ≈ 50), 0.76 s at
+  100, 1.1 s at 150 and 2.0 s at 300, for every method. Every row has seeds 1–5; all numbers are
+  in `outputs/slides/sweep_results.csv` (written by `outputs/slides/budget_figures.py`).
+
+| Goal | Method | N = 30 | N = 50 | N = 100 | N = 150 | N = 300 |
+|---|---|---|---|---|---|---|
+| 25 | LeWM + CEM | 65 ± 5 | 78 ± 6 | 85 ± 6 | 84 ± 8 | 88 ± 4 |
+| | Critic only | 64 ± 7 (0.7) | 69 ± 10 (0.03) | 74 ± 4 (8e-4) | 76 ± 1 (0.06) | 72 ± 4 (0.004) |
+| | Proposals only | 55 ± 6 (0.001) | 58 ± 5 (0.002) | 57 ± 10 (9e-4) | 56 ± 6 (8e-4) | 59 ± 10 (0.001) |
+| | SAC-guided CEM | 52 ± 3 (0.001) | 54 ± 3 (8e-5) | 60 ± 4 (2e-4) | 60 ± 5 (5e-4) | 62 ± 4 (4e-4) |
+| 50 | LeWM + CEM | 30 ± 9 | 33 ± 6 | 37 ± 8 | 41 ± 8 | 44 ± 6 |
+| | Critic only | 40 ± 5 (0.03) | 45 ± 5 (0.01) | 44 ± 7 (0.2) | 46 ± 6 (0.3) | 44 ± 9 (0.9) |
+| | Proposals only | 30 ± 8 (1) | 30 ± 7 (0.3) | 31 ± 5 (0.3) | 32 ± 5 (0.07) | 33 ± 7 (0.04) |
+| | SAC-guided CEM | 28 ± 5 (0.7) | 30 ± 9 (0.4) | 34 ± 6 (0.3) | 35 ± 4 (0.2) | 34 ± 7 (0.05) |
+| 75 | LeWM + CEM | 14 ± 6 | 14 ± 10 | 20 ± 7 | 18 ± 9 | 19 ± 5 |
+| | Critic only | 36 ± 7 (0.001) | 35 ± 10 (3e-5) | 38 ± 11 (0.01) | 36 ± 13 (0.02) | 44 ± 10 (0.004) |
+| | Proposals only | 24 ± 12 (0.07) | 28 ± 7 (8e-4) | 26 ± 8 (0.09) | 24 ± 6 (0.1) | 25 ± 7 (0.03) |
+| | SAC-guided CEM | 23 ± 7 (0.07) | 28 ± 7 (0.01) | 25 ± 9 (0.1) | 31 ± 10 (0.002) | 27 ± 7 (0.06) |
+
+  Actor-proposal count at N = 300 (p against LeWM + CEM at N = 300; N_π = 0 is LeWM + CEM for
+  proposals only and critic only for guided CEM; N_π = 15 is E10):
+
+| Goal | Method | N_π = 0 | 15 | 30 | 90 | 150 |
+|---|---|---|---|---|---|---|
+| 25 | Proposals only | 88 ± 4 | 65 ± 9 (0.002) | 59 ± 13 (0.002) | 59 ± 10 (0.001) | 56 ± 4 (7e-5) |
+| | SAC-guided CEM | 72 ± 4 (0.004) | 65 ± 8 (0.002) | 62 ± 6 (3e-4) | 62 ± 4 (4e-4) | 60 ± 4 (3e-6) |
+| 50 | Proposals only | 44 ± 6 | 42 ± 6 (0.3) | 33 ± 3 (0.006) | 33 ± 7 (0.04) | 32 ± 2 (0.01) |
+| | SAC-guided CEM | 44 ± 9 (0.9) | 36 ± 5 (0.05) | 39 ± 5 (0.1) | 34 ± 7 (0.05) | 36 ± 8 (0.1) |
+| 75 | Proposals only | 19 ± 5 | 38 ± 10 (0.01) | 29 ± 9 (0.07) | 25 ± 7 (0.03) | 24 ± 10 (0.3) |
+| | SAC-guided CEM | 44 ± 10 (0.004) | 38 ± 6 (0.002) | 34 ± 5 (0.005) | 27 ± 7 (0.06) | 25 ± 10 (0.3) |
+
+- **Headline:** critic scoring is the addition that helps, and where it helps depends on goal
+  distance. At 75-step goals it beats LeWM + CEM at every N, and from N = 30 up it also beats
+  LeWM + CEM at N = 300 (p ≤ 0.02). At 50-step goals it helps at small budgets (N = 30 and 50)
+  and ties from N = 100; at 25-step goals it loses from N = 50 up. The actor's proposals never
+  help at 25 or 50-step goals and lower success when added to critic scoring; more of them is
+  worse (at N = 300, N_π = 15 is the best count at every goal distance).

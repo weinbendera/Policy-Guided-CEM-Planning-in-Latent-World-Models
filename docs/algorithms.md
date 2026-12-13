@@ -141,7 +141,9 @@ against goal distance and against compute per decision (N × I rollouts). The ep
 is otherwise upstream's; see the README.
 
 The compute study varies N ∈ {75, 150, 300} with K = 30 and I = 30 for every CEM method, and
-N_π ∈ {15, 30, 75} for the methods with proposals, at the 25-step goals.
+N_π ∈ {15, 30, 75} for the methods with proposals, at the 25-step goals. The second budget sweep
+(docs/experiments.md E12, E13) varies N ∈ {30, 50, 100, 150, 300} with K = N/10, N_π ∈ {10, 30,
+50}% of N, at every goal distance, for the γ = 0.9 distance-reward agent.
 
 ## Decisions
 
@@ -168,6 +170,7 @@ Hansen et al. (2024), paper and official code.
 | Agent checkpoint for evaluation | `checkpoint_best.pt`: the highest validation success rate during training | User, 2026-12-12 |
 | Action scale c for new agents | The 99th percentile of \|z-scored action\|: 3.011 | User, 2026-12-12: c = max (9.836) lets SAC exploit LeWM; q99 does better in every method (docs/experiments.md E4, E5) |
 | Reward for new agents | Eq. 11 with s = 270 (≈ the median d(z_t, z_g) at 25-step goals); γ = 0.9 and γ = 0.95 compared | User, 2026-12-12: Eq. 3's critic cancels the plan's progress in J (docs/experiments.md E7) |
+| Elites in the second budget sweep | K = N/10, upstream's ratio | Our choice, 2026-12-13: K = 30 of N = 50 would keep 60% of the candidates |
 | Action clipping in CEM | A variant of every CEM method: candidates clipped to ±3.011 (z-scored), `cem.action_clip`; null keeps upstream | User, 2026-12-12: at long goals CEM's plans leave the data's actions and LeWM over-predicts their progress (E7) |
 
 ## Open questions

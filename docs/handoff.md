@@ -58,6 +58,11 @@ confidence intervals, p-values and the final-checkpoint results. LeWM + CEM (no 
 - Compute sweeps (E6, E11; 25-step goals): more policy proposals don't help, and no agent-based
   setting reaches the baseline at the same N or I, with any agent. Planning takes ≈ 2.0 s per
   decision at N = 300, I = 30, ≈ 0.6 s at N = 75 and ≈ 0.35 s at I = 5; SAC alone takes 0.01 s.
+- Budget sweep (E12, E13; γ = 0.9 agent, N ∈ {30, 50, 100, 150, 300}, K = N/10, every goal
+  distance): critic only beats LeWM + CEM at every N at 75-step goals, and from N = 30 up beats
+  LeWM + CEM at N = 300 there (p ≤ 0.02); it helps at 50-step goals only for N ≤ 50. Actor
+  proposals help only at 75-step goals, lower success when added to critic scoring, and get
+  worse as N_π grows (N_π = 15 of 300 is best everywhere).
 - Action clipping (E9, |a| ≤ 3.011): no effect on the baseline (0.872 / 0.424 / 0.184) or on the
   q99 agent's methods.
 
@@ -173,14 +178,34 @@ on 2026-12-12 and are recorded in `docs/algorithms.md`: c = q99 for new agents, 
 2. **Train each distance-reward agent with 2 more seeds.** Every E10 result rests on one training
    run per agent. Two more runs per agent (≈ 2.5 h each on a V100) and the 75-step evaluations would
    show whether the gain holds across training seeds.
-3. **Low compute at long goals.** E11 swept only 25-step goals, where the baseline is strongest.
-   Repeat the I ∈ {5, 10} and N ∈ {75, 150} sweep at 75-step goals with critic only and the new
-   agents.
+3. **Low compute at long goals: done for N = 50 (E12).** With the γ = 0.9 agent, critic only at
+   N = 50 beats LeWM + CEM at N = 300 at 75-step goals (0.352 vs 0.188, p = 0.007) and ties it at
+   50; the actor's proposals add nothing on top of the critic. The I ∈ {5, 10} sweep at long
+   goals is still untested.
 4. **A score that ignores intermediate distances.** With Eq. 11, J sums the distance after every
    block. A score of −C/s + γ^H min(Q₁, Q₂) keeps −C's ranking within the horizon and adds the
    critic's value beyond it. The diagnostic can test it offline from `plans.npz` before any
    evaluation. It changes the method, so it needs the owner's decision.
-5. **Optional: a second environment.** Two-Room (`swm/TwoRoom-v1`) has a wall with a doorway, so
+5. **Widen the actor's proposals.** The trained π_φ is nearly deterministic where it acts. On 300
+   dataset states (γ = 0.9 agent, `checkpoint_best.pt`) its pre-tanh std σ_φ has median 0.21
+   (10–90%: 0.09–0.51), but half its pre-tanh means have |μ_φ| > 2, where tanh saturates. So 15
+   proposals from one state differ by a median 0.05 per action dimension (z-scored; 90th
+   percentile 0.39), against CEM's σ₀ = 1: N_π proposals are nearly N_π copies of one plan, which
+   fits N_π = 25 never beating 15 (E12). Two ways to widen them, both applied before the world
+   model steps so the agent reacts to its own perturbed rollout:
+   - Scale the policy's own std: u = μ_φ + κ σ_φ ε, a = c · tanh(u), so actions stay within ±c.
+     κ = 2, 4, 8 spread 15 proposals by a median 0.16, 0.61, 1.6 (at κ = 8 many actions sit at
+     ±c). Needs a `std_scale` argument on the agent contract's `sample_actions`, with κ = 1 at the
+     training calls and for a_{t+H} in Eq. 10.
+   - Add noise to each proposed action block: a_{t+k} + σ_p ε′, ε′ ~ N(0, I). σ_p = 0.25, 0.5, 1.0
+     spread them by a median 0.27, 0.52, 1.0. Needs only `guidance.propose_policy_candidates`.
+
+   Suggested run: N ∈ {50, 300}, N_π = 30% of N, proposals only and guided CEM, 25/50/75-step
+   goals, against E12/E13 at the same N. Both knobs were implemented and smoke-tested on
+   2026-12-13, then removed so the presentation runs use the unchanged code; this changes the
+   method, so it needs the owner's decision. A related option: centre CEM's first Gaussian on the
+   actor's plan instead of mixing fixed proposals into the population.
+6. **Optional: a second environment.** Two-Room (`swm/TwoRoom-v1`) has a wall with a doorway, so
    the straight-line latent cost misleads a 25-step planner exactly where value beyond the horizon
    should help. It needs a new `environments/tworoom/` package and one SAC run. Reacher has little
    headroom, and OGBench Cube is the most work and the most exposed to finding 3.
