@@ -84,6 +84,7 @@ def main(config: omegaconf.DictConfig) -> None:
     action_dim = environment.primitive_action_dim * config.planning.action_block  # A
     agent = None
     history_size = config.world_model.history_size  # h the policy tracks; an agent's own wins
+    reward_kind, distance_scale = None, None  # J scores with the reward the agent trained with
     if uses_agent:
         agent, training_config = sac_agent.load_trained_agent(
             run_directory=pathlib.Path(hydra.utils.to_absolute_path(config.sac.run_directory)),
@@ -92,6 +93,8 @@ def main(config: omegaconf.DictConfig) -> None:
             device=config.device,
         )
         history_size = training_config.world_model.history_size  # h, as the agent trained
+        reward_kind = training_config.reward.kind
+        distance_scale = training_config.reward.distance_scale  # s
         if scoring == "objective":
             assert config.sac.discount == training_config.sac.discount, "γ must match training"
     if config.method == "sac_only":
@@ -114,6 +117,9 @@ def main(config: omegaconf.DictConfig) -> None:
             discount=config.sac.discount,
             batch_size=config.cem.batch_size,
             context_size=config.cem.context_size,
+            reward_kind=reward_kind,
+            distance_scale=distance_scale,
+            action_clip=config.cem.action_clip,
         )
     image_transform = data.image_transform(config.world_model.image_size)
     policy = policy_lib.HistoryWorldModelPolicy(

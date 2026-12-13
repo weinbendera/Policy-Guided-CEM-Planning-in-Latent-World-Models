@@ -83,7 +83,11 @@ def main(config: omegaconf.DictConfig) -> None:
         assert agent_config.discount == training_config.sac.discount, "γ must match training"
         diagnosed_agents.append(
             diagnostics.DiagnosedAgent(
-                name=agent_config.name, agent=agent, discount=agent_config.discount
+                name=agent_config.name,
+                agent=agent,
+                discount=agent_config.discount,
+                reward_kind=training_config.reward.kind,
+                distance_scale=training_config.reward.distance_scale,
             )
         )
 

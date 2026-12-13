@@ -45,6 +45,10 @@ imagination:
   num_start_states: 256  # start states per iteration: 2560 imagined transitions; sized 2026-12-03 (collection 0.25 s)
   rollout_length: 10  # T_I blocks per imagined episode = the 50-step eval budget; no termination
 
+reward:
+  kind: progress  # r_t by Eq. 3, latent progress toward z_g
+  distance_scale: null  # s, unused by Eq. 3
+
 policy:
   hidden_dim: 256  # SAC Table 1
   num_hidden_layers: 2  # SAC Table 1

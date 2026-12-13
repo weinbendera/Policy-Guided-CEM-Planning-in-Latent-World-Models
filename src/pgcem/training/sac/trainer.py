@@ -161,6 +161,8 @@ class SACTrainer(trainer.BaseTrainer):
             agent=self.agent,
             decision_states=decision_states,
             num_steps=self.config.imagination.rollout_length,
+            reward_kind=self.config.reward.kind,
+            distance_scale=self.config.reward.distance_scale,
             generator=self.generator,
         )
         self.replay_buffer.add(transitions)

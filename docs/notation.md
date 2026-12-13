@@ -41,6 +41,7 @@ use for something else, give the new quantity a different symbol here and note i
 | μ | CEM mean over action sequences | `action_mean` | (B, H, A) |
 | σ | CEM standard deviation. stable-worldmodel names this `var`, but it is a std: it scales the noise and is refit with `.std()` | `action_std` | (B, H, A) |
 | σ₀ | Initial CEM std (`var_scale` upstream) | `initial_action_std` | 1.0 |
+| a_clip | Bound CEM's candidates are clipped to, ±a_clip z-scored (a variant; none upstream) | `action_clip` | 3.011 or none |
 | C | Baseline cost of a candidate plan, Eq. 1 (minimized) | `costs` | (B, N) |
 | J | Critic-scored objective of a candidate plan, Eq. 10 (maximized) | `objective` | (B, N) |
 
@@ -48,7 +49,8 @@ use for something else, give the new quantity a different symbol here and note i
 
 | Symbol | Meaning | Code name | Shape |
 |---|---|---|---|
-| r_t | Latent-progress reward, Eq. 3 | `rewards` | (B,) |
+| r_t | Reward of one action block: latent progress (Eq. 3) or latent distance (Eq. 11), by `reward.kind` | `rewards` | (B,) |
+| s | Scale of the latent-distance reward, Eq. 11 | `distance_scale` | 270 |
 | γ | Discount per action block | `discount` | |
 | π_φ | Goal-conditioned policy with parameters φ | `policy` | |
 | μ_φ, σ_φ | Mean and std of the policy's pre-tanh Gaussian | `policy_mean`, `policy_std` | (B, A) |

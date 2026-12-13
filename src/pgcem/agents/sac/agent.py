@@ -350,10 +350,14 @@ def load_trained_agent(
         device: Where the networks live.
 
     Returns:
-        The agent with its networks in eval mode, and the config it was trained with.
+        The agent with its networks in eval mode, and the config it was trained with. Checkpoints
+        from before rewards were configurable get `reward.kind: progress` (Eq. 3), the only
+        reward then.
     """
     checkpoint = torch.load(run_directory / checkpoint_name, map_location=device)
     training_config = omegaconf.OmegaConf.create(checkpoint["config"])
+    if "reward" not in training_config:  # trained before rewards were configurable (2026-12-12)
+        training_config.reward = {"kind": "progress", "distance_scale": None}  # Eq. 3
     agent = build_sac_agent(config=training_config, action_dim=action_dim, device=device)
     agent.load_state_dict(checkpoint["trainer_state"]["agent"])
     agent.policy.eval()

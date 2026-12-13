@@ -48,6 +48,12 @@ below, z_t stands for that history z_{t−h+1:t}.
 goal, on the newest latent). d is Eq. 1's distance, so a plan's rewards telescope:
 Σ_{k=0}^{H−1} r_{t+k} = d(z_t, z_g) − d(ẑ_{t+H}, z_g).
 
+**Eq. 11** r_t = −d(z_{t+1}, z_g) / s  (latent distance to the goal after the block; s scales r to
+order 1). Agents trained from 2026-12-12 use it (`reward.kind: distance`, s = 270): Eq. 3
+telescopes, so its critic learns V(s) ≈ d(s, z_g) and cancels a plan's own progress in Eq. 10
+(docs/handoff.md, finding 2). Eq. 11's value is highest near the goal. An agent's reward is part of
+its training config, and J scores plans with the same reward.
+
 **Eq. 4** a_t = c · tanh(u_t), u_t = μ_φ(z_t, z_g) + σ_φ(z_t, z_g) ⊙ ε, ε ~ N(0, I)
   log π_φ(a_t | z_t, z_g) = log N(u_t; μ_φ, σ_φ²) − Σ_i log(1 − tanh²(u_{t,i})) − A log c
   c is the largest |z-scored action| in the dataset, so tanh's range covers the data (c = 1 is
@@ -94,7 +100,8 @@ planning call and kept in every iteration (TD-MPC2 does the same). N_π = 15 of 
 with the highest J, i.e. minimizes −J):
 
 **Eq. 10** J = Σ_{k=0}^{H−1} γ^k r_{t+k} + γ^H min(Q₁, Q₂)(ẑ_{t+H}, a_{t+H}, z_g), with r_{t+k} by
-Eq. 3 on predicted latents and a_{t+H} ~ π_φ(· | ẑ_{t+H}, z_g) a policy sample (as TD-MPC2)
+the agent's reward (Eq. 3 or Eq. 11) on predicted latents and a_{t+H} ~ π_φ(· | ẑ_{t+H}, z_g) a
+policy sample (as TD-MPC2)
 
 ```text
 μ ← 0 (or warm start), σ ← σ₀
@@ -159,22 +166,11 @@ Hansen et al. (2024), paper and official code.
 | LeWM + SAC alone | Closed loop: c · tanh(μ_φ) at every block | User, 2026-12-03: "act with π_φ directly" |
 | Compute sweep | N ∈ {75, 150, 300} (K = 30, I = 30); N_π ∈ {15, 30, 75} | Our choice, 2026-12-03: N_π as first planned; N halves twice from upstream's 300 while K stays below N |
 | Agent checkpoint for evaluation | `checkpoint_best.pt`: the highest validation success rate during training | User, 2026-12-12 |
+| Action scale c for new agents | The 99th percentile of \|z-scored action\|: 3.011 | User, 2026-12-12: c = max (9.836) lets SAC exploit LeWM; q99 does better in every method (docs/experiments.md E4, E5) |
+| Reward for new agents | Eq. 11 with s = 270 (≈ the median d(z_t, z_g) at 25-step goals); γ = 0.9 and γ = 0.95 compared | User, 2026-12-12: Eq. 3's critic cancels the plan's progress in J (docs/experiments.md E7) |
+| Action clipping in CEM | A variant of every CEM method: candidates clipped to ±3.011 (z-scored), `cem.action_clip`; null keeps upstream | User, 2026-12-12: at long goals CEM's plans leave the data's actions and LeWM over-predicts their progress (E7) |
 
 ## Open questions
 
-Each changes the method, so each needs a decision before it is coded. The evidence and the
-results behind them are in `docs/handoff.md`.
-
-1. **Action scale c (Eq. 4).** c = max |z-scored action| (9.836, as decided above) lets SAC
-   exploit LeWM with out-of-data actions; c = q99 (3.011) does better in every method at every
-   goal distance. Options: keep c = max and report the exploitation; c = q99
-   (`configs/train_sac/pusht_action_scale_q99.yaml`); keep c and penalize out-of-data actions or
-   latents (not yet specified).
-2. **Reward for SAC and critic scoring (Eqs. 3 and 10).** Eq. 3 telescopes, so the critic learns
-   V(s) ≈ d(s, z_g), and in Eq. 10 the terminal term cancels most of the plan's own progress.
-   Weighting or normalizing the terminal term does not help. Options, each needing retraining:
-   r_t = −d(z_{t+1}, z_g), scaled; a lower γ (0.9–0.95); both.
-3. **Clipping actions in every planner.** At 50- and 75-step goals CEM's own plans leave the
-   data's action range, and LeWM over-predicts their progress. Option: clip CEM's candidates and
-   the policy's actions to ±3.0 (z-scored, the data's q99). This changes the baseline too, so it
-   would be a variant of every method.
+None open. The last three (action scale c, the reward for SAC and critic scoring, and clipping
+CEM's actions) were decided on 2026-12-12; see "Decisions" above.

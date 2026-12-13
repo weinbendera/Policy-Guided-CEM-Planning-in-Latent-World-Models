@@ -79,12 +79,15 @@ def candidate_rewards_and_terminal_values(
     decision_states: base_decision_state.DecisionState,
     candidates: torch.Tensor,
     context_size: int,
+    reward_kind: str,
+    distance_scale: float | None,
     generator: torch.Generator,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """The two inputs of J (Eq. 10) for every candidate: r_{t+k} and min(Q₁, Q₂) at the end.
 
     Rolls the candidates through the predictor from the newest `context_size` latents (as the
-    baseline cost does), scores each block by Eq. 3, and asks the agent for
+    baseline cost does), scores each block by the reward the agent trained with (Eq. 3 or 11),
+    and asks the agent for
     min(Q₁, Q₂)(ẑ_{t+H}, a_{t+H}, z_g) with a_{t+H} a policy sample at the plan's last h
     latents (as TD-MPC2).
 
@@ -94,6 +97,8 @@ def candidate_rewards_and_terminal_values(
         decision_states: Where each environment's plans start (batch B).
         candidates: a_{t:t+H−1} for each candidate. Shape (B, N, H, A).
         context_size: Latents the predictor starts from (1 = upstream's planner).
+        reward_kind: The agent's reward, `progress` (Eq. 3) or `distance` (Eq. 11).
+        distance_scale: s for Eq. 11; unused by Eq. 3.
         generator: Source of the agent's noise for a_{t+H}.
 
     Returns:
@@ -117,10 +122,12 @@ def candidate_rewards_and_terminal_values(
     )  # z_{t−h+1:t}, (B, N, h, D)
     latent_sequence = torch.cat([real_history, predicted_latents], dim=2)  # (B, N, h + H, D)
     goal_latents = decision_states.goal_latents[:, None, None, :]  # z_g, (B, 1, 1, D)
-    predicted_rewards = rewards_lib.latent_progress_rewards(  # r_{t+k}, (B, N, H)
+    predicted_rewards = rewards_lib.block_rewards(  # r_{t+k}, (B, N, H)
         latents=latent_sequence[:, :, history_size - 1 : -1],
         next_latents=latent_sequence[:, :, history_size:],
         goal_latents=goal_latents,
+        reward_kind=reward_kind,
+        distance_scale=distance_scale,
     )
     terminal_history = latent_sequence[:, :, -history_size:].reshape(
         batch_size * num_samples, history_size, latent_dim

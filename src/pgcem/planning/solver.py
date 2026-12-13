@@ -84,6 +84,11 @@ class GuidedCEMSolver:
         discount: γ for J; required when `score_with_values` is set.
         batch_size: Environments solved together. Upstream's 1 reproduces its random stream.
         context_size: Latents the predictor starts each plan from; upstream's planner uses 1.
+        reward_kind: The agent's reward for J, `progress` (Eq. 3) or `distance` (Eq. 11);
+            None without value scoring.
+        distance_scale: s for Eq. 11; None otherwise.
+        action_clip: Clip every candidate's z-scored actions to ±this, so CEM stays inside the
+            data's action range; None for no clipping (upstream).
     """
 
     def __init__(
@@ -102,11 +107,14 @@ class GuidedCEMSolver:
         discount: float | None,
         batch_size: int,
         context_size: int,
+        reward_kind: str | None,
+        distance_scale: float | None,
+        action_clip: float | None,
     ) -> None:
         if (num_policy_samples > 0 or score_with_values) and agent is None:
             raise ValueError("Policy proposals and value scoring need an agent.")
-        if score_with_values and discount is None:
-            raise ValueError("Value scoring needs the discount γ.")
+        if score_with_values and (discount is None or reward_kind is None):
+            raise ValueError("Value scoring needs the discount γ and the agent's reward.")
         self.world_model = world_model
         self.environment = environment
         self.num_samples = num_samples  # N
@@ -121,6 +129,9 @@ class GuidedCEMSolver:
         self.discount = discount  # γ
         self.batch_size = batch_size
         self.context_size = context_size
+        self.reward_kind = reward_kind
+        self.distance_scale = distance_scale  # s
+        self.action_clip = action_clip
         self._dtype = next(world_model.parameters()).dtype
 
     def configure(self, *, action_space: gym.Space, n_envs: int, config: Any) -> None:  # noqa: ANN401
@@ -287,6 +298,8 @@ class GuidedCEMSolver:
                 )
                 if policy_candidates is not None:
                     candidates = torch.cat([candidates, policy_candidates], dim=1)  # (B, N, H, A)
+                if self.action_clip is not None:  # keep every plan inside the data's actions
+                    candidates = candidates.clamp(min=-self.action_clip, max=self.action_clip)
 
                 # EVALUATE
                 if self.score_with_values:
@@ -297,6 +310,8 @@ class GuidedCEMSolver:
                             decision_states=batch_states,
                             candidates=candidates,
                             context_size=self.context_size,
+                            reward_kind=self.reward_kind,
+                            distance_scale=self.distance_scale,
                             generator=self.generator,
                         )
                     )

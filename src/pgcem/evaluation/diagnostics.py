@@ -58,11 +58,15 @@ class DiagnosedAgent:
         name: Label used in plan-set and record names, e.g. `q99`.
         agent: The agent.
         discount: γ, for J (Eq. 10).
+        reward_kind: The reward it trained with, `progress` (Eq. 3) or `distance` (Eq. 11).
+        distance_scale: s for Eq. 11; None for Eq. 3.
     """
 
     name: str
     agent: base_agent.Agent
     discount: float  # γ
+    reward_kind: str
+    distance_scale: float | None  # s
 
 
 def to_primitive_actions(
@@ -224,6 +228,8 @@ def objective_parts(
             decision_states=decision_states,
             candidates=plans[:, first : first + chunk_size],
             context_size=context_size,
+            reward_kind=diagnosed_agent.reward_kind,
+            distance_scale=diagnosed_agent.distance_scale,
             generator=generator,
         )
         predicted_rewards.append(chunk_rewards)
