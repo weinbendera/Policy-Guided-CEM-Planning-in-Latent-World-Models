@@ -337,20 +337,24 @@ def build_sac_agent(config: omegaconf.DictConfig, action_dim: int, device: str) 
 def load_trained_agent(
     run_directory: pathlib.Path, checkpoint_name: str, action_dim: int, device: str
 ) -> tuple[SACAgent, omegaconf.DictConfig]:
-    """Rebuild a trained agent from its training run: saved config plus a checkpoint.
+    """Rebuild a trained agent from one checkpoint: its weights and the config saved with them.
+
+    The training config comes from the checkpoint itself (`Trainer.save_checkpoint` stores it,
+    resolved), not from the run's `config.yaml`, so a copied checkpoint is self-contained and the
+    agent is always built with the settings (h, c, network sizes, γ) it was trained with.
 
     Args:
         run_directory: The `outputs/train_sac/...` run directory.
-        checkpoint_name: e.g. `checkpoint_final.pt`.
+        checkpoint_name: e.g. `checkpoint_best.pt`.
         action_dim: A.
         device: Where the networks live.
 
     Returns:
-        The agent with its networks in eval mode, and the training run's config.
+        The agent with its networks in eval mode, and the config it was trained with.
     """
-    training_config = omegaconf.OmegaConf.load(run_directory / "config.yaml")
-    agent = build_sac_agent(config=training_config, action_dim=action_dim, device=device)
     checkpoint = torch.load(run_directory / checkpoint_name, map_location=device)
+    training_config = omegaconf.OmegaConf.create(checkpoint["config"])
+    agent = build_sac_agent(config=training_config, action_dim=action_dim, device=device)
     agent.load_state_dict(checkpoint["trainer_state"]["agent"])
     agent.policy.eval()
     agent.critics.eval()
