@@ -5,9 +5,11 @@ from __future__ import annotations
 import torch
 from stable_worldmodel.wm import lewm
 
+from pgcem import world_model as world_model_lib
 from pgcem.agents.base import agent as base_agent
 from pgcem.environments.base import decision_state as base_decision_state
 from pgcem.training import replay_buffer
+from pgcem.training import rewards as rewards_lib
 
 
 def imagine_transitions(
@@ -24,6 +26,10 @@ def imagine_transitions(
     Runs without gradients. Imagined episodes run a fixed `num_steps` blocks (10 on Push-T) and
     never terminate: near the goal the progress reward is about 0.
 
+    The agent sees the last h latents. The predictor's window starts from the decision state's
+    h latents and grows with predicted ones up to its own context, `predictor.num_frames`, as
+    `LeWM.rollout` (and so `world_model.rollout_latents`) does when planning.
+
     Args:
         world_model: The frozen LeWM.
         agent: The agent acting.
@@ -32,6 +38,56 @@ def imagine_transitions(
         generator: Source of the agent's noise.
 
     Returns:
-        B × num_steps transitions, flattened for the replay buffer.
+        B × num_steps transitions, flattened for the replay buffer step by step: rows k·B to
+        (k + 1)·B − 1 are block k, so the last B rows end the rollouts.
+
+    Raises:
+        ValueError: If the agent's history is longer than the predictor's context.
     """
-    raise NotImplementedError
+    history_size = decision_states.latent_history.shape[1]  # h
+    max_context_size = world_model.predictor.num_frames  # the predictor's context
+    if history_size > max_context_size:
+        raise ValueError(f"h = {history_size} exceeds the predictor's {max_context_size} frames.")
+    goal_latents = decision_states.goal_latents  # z_g, (B, D)
+    context_latents = decision_states.latent_history  # the predictor's window, (B, ≤ 3, D)
+    context_actions = decision_states.action_history  # the blocks between them, (B, ≤ 2, A)
+
+    steps: list[replay_buffer.Transitions] = []
+    with torch.no_grad():
+        for _ in range(num_steps):
+            latent_history = context_latents[:, -history_size:]  # z_{t−h+1:t}, (B, h, D)
+            actions = agent.sample_actions(
+                latent_history=latent_history, goal_latents=goal_latents, generator=generator
+            )  # a_t ~ π, (B, A)
+            context_actions = torch.cat([context_actions, actions.unsqueeze(1)], dim=1)
+            next_latents = world_model_lib.predict_next_latents(
+                world_model=world_model,
+                latent_history=context_latents,
+                action_history=context_actions,
+            )  # ẑ_{t+1}, (B, D)
+            rewards = rewards_lib.latent_progress_rewards(
+                latents=latent_history[:, -1], next_latents=next_latents, goal_latents=goal_latents
+            )  # r_t (Eq. 3), (B,)
+            steps.append(
+                replay_buffer.Transitions(
+                    latent_history=latent_history,
+                    actions=actions,
+                    rewards=rewards,
+                    next_latents=next_latents,
+                    goal_latents=goal_latents,
+                )
+            )
+            # Slide the predictor's window: one action block fewer than latents.
+            context_latents = torch.cat([context_latents, next_latents.unsqueeze(1)], dim=1)
+            context_latents = context_latents[:, -max_context_size:]
+            num_context_actions = context_latents.shape[1] - 1
+            context_actions = context_actions[:, context_actions.shape[1] - num_context_actions :]
+
+    transitions = replay_buffer.Transitions(
+        latent_history=torch.cat([step.latent_history for step in steps]),
+        actions=torch.cat([step.actions for step in steps]),
+        rewards=torch.cat([step.rewards for step in steps]),
+        next_latents=torch.cat([step.next_latents for step in steps]),
+        goal_latents=torch.cat([step.goal_latents for step in steps]),
+    )  # (num_steps · B, ...)
+    return transitions

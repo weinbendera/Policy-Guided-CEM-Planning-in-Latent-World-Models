@@ -17,7 +17,7 @@ device: cuda
 
 world_model:
   checkpoint: quentinll/lewm-pusht
-  history_size: 3  # h, LeWM predictor context
+  history_size: ???  # h: 3 (§2) or 1; the open question in docs/algorithms.md decides it
   image_size: 224  # LeWM ViT input
   latent_dim: 192  # D
   action_block: 5  # env steps per block; A = 5 × 2 = 10
@@ -65,4 +65,6 @@ training:
   validation:
     every: 50  # our choice; 0 turns validation off
     num_episodes: 20  # our choice: real episodes from the validation split, acting alone
+    goal_offset_steps: 25  # as the 25-step test configs (pusht_<method>.yaml)
+    eval_budget: 50  # env steps per episode, as the test configs
     save_best: true  # keep checkpoint_best.pt by validation success rate

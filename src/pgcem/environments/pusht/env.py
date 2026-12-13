@@ -13,6 +13,7 @@ from pgcem.environments.base import env as base_env
 from pgcem.environments.base import obs as base_obs
 from pgcem.environments.pusht import decision_state as decision_state_lib
 from pgcem.environments.pusht import metrics as pusht_metrics
+from pgcem.environments.pusht import obs
 from pgcem.environments.pusht import state as pusht_state
 
 
@@ -78,6 +79,18 @@ class PushTEnvironment(base_env.Environment):
         ]
         return callables
 
+    def observation_from_info(self, info: dict[str, Any]) -> obs.PushTObservation:
+        """Delegate to `PushTObservation.from_info`.
+
+        Args:
+            info: The batched info dict a solver receives.
+
+        Returns:
+            The observation.
+        """
+        observation = obs.PushTObservation.from_info(info)
+        return observation
+
     def decision_state(
         self,
         world_model: lewm.LeWM,
@@ -98,5 +111,31 @@ class PushTEnvironment(base_env.Environment):
             world_model=world_model,
             observation=observation,
             action_history=action_history,
+        )
+        return decision_state
+
+    def decision_state_from_dataset(
+        self,
+        world_model: lewm.LeWM,
+        pixels: torch.Tensor,
+        action_history: torch.Tensor,
+        goal_pixels: torch.Tensor,
+    ) -> decision_state_lib.PushTDecisionState:
+        """Delegate to `PushTDecisionState.from_dataset_rows`.
+
+        Args:
+            world_model: The frozen LeWM.
+            pixels: o_{t−h+1:t}. Shape (B, h, 3, 224, 224).
+            action_history: a_{t−h+1:t−1}. Shape (B, h − 1, A).
+            goal_pixels: o_g. Shape (B, 1, 3, 224, 224).
+
+        Returns:
+            The decision states.
+        """
+        decision_state = decision_state_lib.PushTDecisionState.from_dataset_rows(
+            world_model=world_model,
+            pixels=pixels,
+            actions=action_history,
+            goal_pixels=goal_pixels,
         )
         return decision_state

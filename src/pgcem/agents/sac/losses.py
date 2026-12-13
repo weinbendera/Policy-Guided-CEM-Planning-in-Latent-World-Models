@@ -7,6 +7,7 @@ update step in `agents/sac/agent.py` shows everything a loss uses.
 from __future__ import annotations
 
 import torch
+from torch.nn import functional as F
 
 
 def critic_targets(
@@ -34,7 +35,9 @@ def critic_targets(
     Returns:
         y, the critic target. Shape (B,).
     """
-    raise NotImplementedError
+    soft_next_values = next_min_target_q_values - temperature * next_log_probabilities  # (B,)
+    critic_targets = rewards + discount * soft_next_values  # y, (B,)
+    return critic_targets
 
 
 def critic_loss(
@@ -54,7 +57,11 @@ def critic_loss(
     Returns:
         L_Q, a scalar.
     """
-    raise NotImplementedError
+    squared_errors = F.mse_loss(q_values_1, targets, reduction="none") + F.mse_loss(
+        q_values_2, targets, reduction="none"
+    )  # Σ_i (Q_i − y)², (B,)
+    critic_loss = squared_errors.mean()  # L_Q
+    return critic_loss
 
 
 def actor_loss(
@@ -74,7 +81,8 @@ def actor_loss(
     Returns:
         L_π, a scalar.
     """
-    raise NotImplementedError
+    actor_loss = (temperature * log_probabilities - min_q_values).mean()  # L_π
+    return actor_loss
 
 
 def temperature_loss(
@@ -97,4 +105,7 @@ def temperature_loss(
     Returns:
         L_α, a scalar.
     """
-    raise NotImplementedError
+    # DEVIATION: the learnable parameter is log α, not α; α = exp(log α) stays positive.
+    temperature = log_temperature.exp()  # α
+    temperature_loss = (-temperature * (log_probabilities + target_entropy)).mean()  # L_α
+    return temperature_loss

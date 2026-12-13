@@ -69,6 +69,19 @@ class Environment(abc.ABC):
         """The `World.evaluate` callables that reset each episode to a dataset state and goal."""
 
     @abc.abstractmethod
+    def observation_from_info(self, info: dict[str, Any]) -> base_obs.Observation:
+        """Wrap the info dict a solver receives in this task's observation type.
+
+        `WorldModelPolicy` has already normalized and transformed it.
+
+        Args:
+            info: The batched info dict a solver receives.
+
+        Returns:
+            The observation.
+        """
+
+    @abc.abstractmethod
     def decision_state(
         self,
         world_model: lewm.LeWM,
@@ -84,4 +97,24 @@ class Environment(abc.ABC):
 
         Returns:
             The decision state.
+        """
+
+    @abc.abstractmethod
+    def decision_state_from_dataset(
+        self,
+        world_model: lewm.LeWM,
+        pixels: torch.Tensor,
+        action_history: torch.Tensor,
+        goal_pixels: torch.Tensor,
+    ) -> base_decision_state.DecisionState:
+        """Encode dataset windows into decision states, for training (§2, # SAMPLE START).
+
+        Args:
+            world_model: The frozen LeWM.
+            pixels: o_{t−h+1:t} from `data.load_pixels`. Shape (B, h, 3, 224, 224).
+            action_history: a_{t−h+1:t−1} from `data.load_action_history`. Shape (B, h − 1, A).
+            goal_pixels: o_g, the hindsight goal frames. Shape (B, 1, 3, 224, 224).
+
+        Returns:
+            The decision states.
         """

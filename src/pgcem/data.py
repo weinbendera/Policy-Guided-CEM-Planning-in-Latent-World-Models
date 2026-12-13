@@ -166,8 +166,30 @@ def sample_start_and_goal_rows(
 
     Returns:
         Start row indices and goal row indices, each of shape (num_samples,).
+
+    Raises:
+        ValueError: If no episode is longer than the largest Δ.
     """
-    raise NotImplementedError
+    row_episodes = dataset.get_col_data(episode_column(dataset)).astype(np.int64)
+    candidate_rows = np.nonzero(np.isin(row_episodes, episode_indices))[0]
+    candidate_steps = dataset.get_col_data("step_idx")[candidate_rows].astype(np.int64)
+    candidate_lengths = episode_lengths(dataset, row_episodes[candidate_rows])
+    steps_to_end = candidate_lengths - 1 - candidate_steps  # steps after each row in its episode
+    if steps_to_end.max() < max_goal_offset_steps:
+        raise ValueError(f"No episode has {max_goal_offset_steps} steps after a start.")
+
+    # Sorted by steps to the end, the starts valid for Δ are a suffix: draw uniformly in it.
+    order = np.argsort(steps_to_end, kind="stable")
+    sorted_rows = candidate_rows[order]
+    sorted_steps_to_end = steps_to_end[order]
+    goal_offset_steps = rng.integers(
+        min_goal_offset_steps, max_goal_offset_steps, size=num_samples, endpoint=True
+    )  # Δ, (num_samples,)
+    first_valid = np.searchsorted(sorted_steps_to_end, goal_offset_steps, side="left")
+    chosen = rng.integers(first_valid, len(sorted_rows))  # uniform in each Δ's valid starts
+    start_rows = sorted_rows[chosen]
+    goal_rows = start_rows + goal_offset_steps  # an episode's rows are consecutive steps
+    return start_rows, goal_rows
 
 
 def history_rows(
@@ -270,8 +292,10 @@ def load_action_history(
     step_rows = window_rows[..., None] + np.arange(action_block)  # (B, h − 1, action_block)
     primitive_actions = dataset.get_col_data("action")[step_rows]  # (B, h − 1, block, 2)
     shape = primitive_actions.shape
-    normalized = action_normalizer.transform(primitive_actions.reshape(-1, shape[-1]))
-    action_blocks = normalized.reshape(*shape[:2], -1)  # (B, h − 1, A)
+    flat_actions = primitive_actions.reshape(-1, shape[-1])
+    if len(flat_actions) > 0:  # h = 1 has no blocks, and sklearn rejects empty input
+        flat_actions = action_normalizer.transform(flat_actions)
+    action_blocks = flat_actions.reshape(shape[0], shape[1], shape[2] * shape[3])  # (B, h − 1, A)
     is_padding = window_rows == history_rows(dataset, rows, history_size, action_block)[:, 1:]
     action_blocks[is_padding] = 0.0  # repeated frames: no movement between them
     action_history = torch.as_tensor(action_blocks, dtype=torch.float32)

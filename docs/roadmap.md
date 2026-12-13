@@ -8,8 +8,8 @@ Ground rules:
 - The method's design questions are decided: see "Decisions" in `docs/algorithms.md`. A new
   question is the user's call: add it under "Open questions" there with its evidence, ask, and
   never pick a value silently. A `???` left in `configs/` says in its comment how to set it.
-- Keep `ruff` clean, follow `.agents/rules/research-coding-style.md`, and commit each step on a
-  branch.
+- Keep `ruff` clean, follow `.agents/rules/research-coding-style.md`, and commit each step on
+  `main`.
 - Pytest is not a dependency yet. If a step needs unit tests (the equations are good
   candidates), ask before adding it.
 
