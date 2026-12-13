@@ -35,7 +35,12 @@ Every experiment below uses these unless its entry says otherwise.
   upstream's protocol, `configs/eval_planner/pusht_baseline_upstream.yaml`, seed 42, every
   episode (job 307307, `outputs/eval_planner/pusht_baseline_upstream/2026-12-04_00-50-09_307307`).
 - **Result:** 0.96, the same episodes and the same outcome episode for episode as `lewm/eval.py`.
-  The LeWM paper reports 96.0 ± 2.83% (LeWM Table 5).
+  The LeWM paper reports 96.0 ± 2.83% (LeWM Table 5); its ± is over 3 training seeds of the
+  model, on those same 50 episodes.
+- **Other draws of 50 episodes (2026-12-12):** the same protocol with seeds 1–5 (jobs
+  311992–311996) gives 0.80 / 0.84 / 0.94 / 0.82 / 0.84, i.e. 0.848 ± 0.067. Seed 42's draw is
+  a favourable one. The test-split baseline (E3: 0.876 ± 0.041; seeds 0.84–0.90) is in line with
+  it, so the held-out episodes are not harder.
 
 ## E2. Implementation checks
 
