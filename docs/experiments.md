@@ -10,7 +10,7 @@ the results and says what to try next.
 - Run directories are under `outputs/` (gitignored), on ROSIE in the account that ran them;
   each holds the resolved `config.yaml`, `metadata.json` (git commit, dirty flag, job id) and
   `metrics.json` or `metrics.csv`.
-- Success rates are means over 5 seeds (1–5) ± the 95% confidence half-width (Student's t, 4
+- Unless noted, success rates are means over 5 seeds (1–5) ± the 95% confidence half-width (Student's t, 4
   degrees of freedom); p is a paired t-test against LeWM + CEM by seed, since each seed
   evaluates every method on the same 50 test episodes (`pgcem.evaluation.statistics`).
 
@@ -538,3 +538,203 @@ At 10 rounds the critic won in every seed. Of 250 paired trials, 71 succeeded on
 the critic and 18 only with the baseline. At 5 rounds the interval for the gain includes
 zero. This tests the scoring rule as a whole with one checkpoint. E15 replicated the
 30-round result across training seeds. Replication at 10 rounds remains open.
+
+## E17. How to spend a fixed rollout budget
+
+E17–E23 ran on 2026-12-14 at `190cdec` (ROSIE account `woodm`, T4s on teaching and batch).
+We used `scripts/eval_planner.py`, configs `pusht_baseline` and `pusht_critic_only_dist095`
+with the usual goal suffix, and `evaluation.save_videos=false`. The agent is E10's γ = 0.95
+distance-reward checkpoint from training seed 0 (job 311667), except where noted.
+We varied `cem.num_samples` × `cem.num_iterations` and kept `cem.num_elites` at 10% of
+the population. Each plan covers 25 steps. No actor proposals. Logs are in
+`slurm_logs/e<number>-<array>_<task>.out`. The first line gives the job ID for
+`outputs/eval_planner/<config>/<timestamp>_<job>/` (E19 has a separate root).
+
+**Screen** at 75-step goals, five evaluation seeds (1–5), 50 trials each. Array 313140,
+ten tasks per setting in table order, alternating baseline and critic for each seed.
+Times are mean T4 seconds per planning decision. Uncertainty is the 95% t interval over seeds.
+
+| Plans × rounds | Rollouts | Baseline (%) | Critic (%) | Seconds, baseline / critic |
+|---|---|---|---|---|
+| 50 × 30 | 1,500 | 15.6 ± 9.5 | 36.8 ± 9.4 | 0.566 / 0.626 |
+| 100 × 15 | 1,500 | 13.6 ± 6.2 | 44.0 ± 8.2 | 0.380 / 0.388 |
+| 150 × 10 | 1,500 | 17.2 ± 5.7 | 40.4 ± 11.6 | 0.372 / 0.379 |
+| 50 × 10 | 500 | 14.0 ± 5.8 | 36.0 ± 7.5 | 0.195 / 0.213 |
+| 50 × 5 | 250 | 14.0 ± 7.2 | 31.6 ± 6.2 | 0.113 / 0.113 |
+| 300 × 5 (E16) | 1,500 | 13.6 ± 7.1 | 25.2 ± 10.9 | 0.336 / 0.338 |
+
+At 1,500 rollouts, 100 × 15 had the highest observed critic success. More sequential
+rounds cost time even with the same number of rollouts. E18 tests a setting fixed before
+reviewing this sweep. E20 and E21 follow up the peak and smallest budget.
+
+## E18. Fresh evaluation seeds and a distance-based choice of planner
+
+Array 313156. At 150 × 10, tasks 0–17 used validation seeds 101–103 and tasks 38–97
+used test seeds 6–15. Within each seed we ran baseline then critic at 25, 50 and 75 steps.
+Tasks 18–37 paired 300 × 30 baseline with 300 × 5 critic at 75 steps, test seeds 6–15.
+Each seed has 50 trials per offset. We checked episode IDs and start steps across methods.
+E18–E23 report paired differences by evaluation seed (two-sided t-tests, df = 9).
+These are new draws from the same test split. They measure evaluation variation with
+fixed checkpoints. Only the 150 × 10 critic vs 300 × 30 baseline at 75 steps was primary.
+Other comparisons are exploratory, with unadjusted p-values.
+
+**Primary result.** The 150 × 10 critic reached 46.2% vs 17.4% for the 300 × 30 baseline
+(+28.8 ± 2.9 percentage points, p = 3.0e−9). It won on every seed. Among 500 paired trials,
+173 succeeded only with the critic and 29 only with the full baseline. Mean time fell
+from 1.999 to 0.376 s per decision. With the same 1,500 rollouts, 300 × 5 critic scoring
+reached 32.0 ± 5.5% at 0.339 s (+14.2 ± 5.9 points for 150 × 10, p = 0.00041).
+
+The 500 trials at 75 steps cover 498 distinct starts from 353 demonstrations. As a
+sensitivity check, resampling whole demonstrations with replacement, retaining their
+paired trials (10,000 draws, NumPy seed 42), gives a percentile 95% interval of
++23.5 to +34.1 points for the primary gain.
+
+**Offline selection.** Job 313157 encoded each sampled dataset start and goal using
+the frozen encoder. On validation only, try each decile of squared latent distance as
+a cutoff, plus both fixed policies. Choose critic scoring above the cutoff and the
+baseline otherwise. Maximize pooled successes across the three offsets, breaking ties
+toward the larger cutoff. The 30th percentile (303.235864) achieved 264/450 vs 256 for
+always critic and 198 for baseline. Freeze the cutoff and look up the selected method's
+recorded outcome for each test trial, using no goal offset or trial outcome in the choice.
+
+| Goal | Baseline (%) | Critic (%) | Offline selection (%) | Chose critic (%) |
+|---|---|---|---|---|
+| 25 | 83.8 ± 4.2 | 59.6 ± 2.9 | 73.0 ± 4.5 | 42.8 |
+| 50 | 46.6 ± 3.6 | 52.4 ± 4.3 | 55.4 ± 4.1 | 79.8 |
+| 75 | 17.6 ± 3.4 | 46.2 ± 1.6 | 46.6 ± 2.9 | 88.8 |
+| Equally weighted | 49.3 ± 1.3 | 52.7 ± 1.6 | 58.3 ± 1.8 | 70.5 |
+
+Across offsets, selection gained 5.6 ± 2.0 points vs always critic (p = 0.00012).
+The unit is one seed averaged over its 150 trials. The offline calculation uses
+dataset frames and chooses once. E22 evaluates switching on simulator observations.
+
+## E19. Isolate the terminal value
+
+The original baseline and critic score differ in both intermediate rewards and terminal
+value. To isolate the latter, run E18's 150 × 10 critic unchanged through the terminal
+action draw and Q computation. Pass `torch.zeros_like(terminal_q_values)` in place of
+the values to `planning_objective`, retaining all discounted Eq. 11 rewards and the same
+random draws. The control still pays for Q computation. Array 313159, seeds 6–15
+in order, tasks 0–9 at 75 steps and 10–19 at 25. Diagnostic outputs under
+`outputs/overnight/zero_terminal/<config>/<timestamp>_<job>/`.
+
+| Goal | Baseline (%) | Rewards alone (%) | Rewards + critic (%) | Effect of adding terminal Q (points) |
+|---|---|---|---|---|
+| 25 | 83.8 ± 4.2 | 74.4 ± 3.4 | 59.6 ± 2.9 | −14.8 ± 5.4 (p = 0.00016) |
+| 75 | 17.6 ± 3.4 | 12.6 ± 3.3 | 46.2 ± 1.6 | +33.6 ± 3.4 (p = 3.6e−9) |
+
+Terminal value accounts for a large gain on distant goals and hurts on nearby ones.
+This comparison cannot identify whether the gain comes from foresight, reduced model
+exploitation or both.
+
+## E20. Follow up the highest observed success in E17
+
+Array 313203, 75 steps, 100 × 15, seeds 6–15 in order, alternating `pusht_critic_only_dist090_goal75`
+(job 311666) and `pusht_critic_only_dist095_goal75`. The γ = 0.90 checkpoint reached
+42.6 ± 3.3% (0.395 s) and γ = 0.95 reached 47.6 ± 4.3% (0.383 s). Neither the
+difference between checkpoints (+5.0 ± 5.7 points, p = 0.078) nor the difference between
+100 × 15 and 150 × 10 at γ = 0.95 (+1.4 ± 4.5 points, p = 0.50) settles which is better.
+
+## E21. Can 250 rollouts beat 9,000?
+
+Array 313229, 75 steps, 50 × 5, seeds 6–15 in order, alternating baseline and critic.
+Critic scoring reached 34.6 ± 4.1% (0.114 s) vs 14.4 ± 4.0% (0.105 s) at the same budget.
+Against E18's full baseline (17.4 ± 2.6%, 1.999 s) it won on every seed, gaining
+17.2 ± 3.8 points (p = 3.1e−6). It used 1/36 of the rollouts and about 94% less
+planning time on T4. These timings exclude training and simulator time.
+
+## E22. Reconsider the scoring rule every 25 steps
+
+**Simulator test.** Array 313363, 30 runs (seeds 6–15, each at 25, 50, 75 steps in order).
+Use E18's 150 × 10 critic, ten percent elites, no proposals. Before each replan, measure
+squared latent distance from the newest actual observation to the goal. Above E18's
+validation cutoff (303.23586425781247), use Eq. 10. Otherwise rank by final distance.
+No goal-offset label, remaining time or success flag enters this choice.
+
+The diagnostic always computes Q to preserve the critic planner's random draws.
+For nearby goals, zero Q and the first four rewards before `planning_objective`.
+The remaining discounted negative distance is a positive multiple of −C, so it
+induces the baseline ordering. This preserves the critic planner's sampling stream,
+which differs from running the standalone baseline. All ten rounds used the same
+choice within each replan. Outputs under `outputs/overnight/adaptive/<config>/<timestamp>_<job>/`.
+
+| Goal | Baseline (%) | Always critic (%) | Switching (%) | Switching minus critic (points) |
+|---|---|---|---|---|
+| 25 | 83.8 ± 4.2 | 59.6 ± 2.9 | 79.4 ± 3.8 | +19.8 ± 4.6 |
+| 50 | 46.6 ± 3.6 | 52.4 ± 4.3 | 67.2 ± 5.7 | +14.8 ± 4.4 |
+| 75 | 17.6 ± 3.4 | 46.2 ± 1.6 | 52.0 ± 3.8 | +5.8 ± 4.1 |
+| Equally weighted | 49.3 ± 1.3 | 52.7 ± 1.6 | 66.2 ± 2.4 | +13.5 ± 2.1 |
+
+At 0.374 s per decision, switching improved on the fixed critic overall (paired
+p = 1.3e−7) but still lost to the baseline at 25 steps by 4.4 ± 3.6 points.
+Its mean exceeded the offline selection estimate by 7.9 points. That gap also
+includes changes in observation source and random draws. E22 reuses E18 test starts
+after inspecting E18, so E23 checks transfer on fresh draws.
+
+## E23. Transfer the cutoff to a different agent
+
+Freeze the E22 cutoff and budget. Use γ = 0.90 (job 311666, the checkpoint in the original
+presentation) and evaluation seeds 16–25. Array 313394, nine tasks per seed, goal offsets
+25, 50 and 75 in order, each with baseline, `pusht_critic_only_dist090` and switching.
+Switching outputs under `outputs/overnight/transfer/<config>/<timestamp>_<job>/`.
+This is another draw from the same held-out split with a different checkpoint.
+Compare methods within each experiment. E22 vs E23 does not isolate γ.
+
+| Goal | Baseline (%) | Always critic (%) | Switching (%) | Switching minus critic (points) |
+|---|---|---|---|---|
+| 25 | 80.6 ± 2.5 | 70.2 ± 4.7 | 75.4 ± 4.1 | +5.2 ± 5.4 |
+| 50 | 40.0 ± 6.7 | 54.6 ± 4.7 | 61.2 ± 4.5 | +6.6 ± 4.6 |
+| 75 | 15.2 ± 2.4 | 45.6 ± 5.8 | 47.8 ± 5.8 | +2.2 ± 3.8 |
+| Equally weighted | 45.3 ± 2.6 | 56.8 ± 3.8 | 61.5 ± 3.5 | +4.7 ± 2.6 |
+
+The pooled advantage over always critic replicated (p = 0.0031) at 0.377 s per decision.
+Switching beat both fixed methods at 50 steps. The advantage over always critic at 75
+was inconclusive (p = 0.23). The baseline still won at 25. These tests use one training
+seed per discount. Replication across training seeds is still needed.
+
+### Replaying the scoring diagnostics
+
+The experiments used process-local overrides so the main solver, training objective
+and original evaluation defaults stay unchanged. This minimal E22 example runs one
+75-step evaluation from the repo root. Use the E23 checkpoint by changing `dist095`
+to `dist090`. For E19, replace the three lines starting with `states =` through
+`predicted[..., :-1]` and the return with `return predicted, torch.zeros_like(terminal)`.
+Keep diagnostic output separate from regular runs because the base config still says
+`critic_only`.
+
+```bash
+sbatch -J switch75 -p teaching,batch --exclude=dh-node12 -c 8 --gpus=1 -t 00:30:00 -o slurm_logs/%x-%j.out <<'JOB'
+#!/bin/bash
+set -eu
+export MUJOCO_GL=egl OMP_NUM_THREADS="$SLURM_CPUS_PER_TASK"
+.venv/bin/python - --config-name=pusht_critic_only_dist095_goal75 seed=6 \
+    cem.num_samples=150 cem.num_elites=15 cem.num_iterations=10 evaluation.save_videos=false \
+    +diagnostic.replan_cutoff=303.23586425781247 \
+    'hydra.run.dir=outputs/overnight/replay/${hydra:job.config_name}/${now:%Y-%m-%d_%H-%M-%S}_${oc.env:SLURM_JOB_ID,local}' <<'PY'
+import runpy
+import unittest.mock
+
+import torch
+
+from pgcem.planning import guidance
+from pgcem.training import rewards
+
+evaluate = guidance.candidate_rewards_and_terminal_values
+
+def switch(**kwargs):
+    predicted, terminal = evaluate(**kwargs)
+    states = kwargs["decision_states"]
+    far = rewards.latent_distance(latents=states.latent_history[:, -1], goal_latents=states.goal_latents) > 303.23586425781247
+    predicted[..., :-1].mul_(far[:, None, None])
+    return predicted, terminal * far[:, None]
+
+with unittest.mock.patch.object(guidance, "candidate_rewards_and_terminal_values", switch):
+    runpy.run_path("scripts/eval_planner.py", run_name="__main__")
+PY
+JOB
+```
+
+Job 313428 checked this recipe with the same 50 starts as E22 seed 6 at 75 steps.
+It got 26/50 vs 25/50 in the original run. Three success flags differed, so matching
+starts and random seeds does not imply bitwise replay (see E13). This check is excluded
+from all result tables.

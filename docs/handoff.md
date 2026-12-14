@@ -4,6 +4,25 @@ Last updated 2026-12-14. For a developer taking the project over. `docs/algorith
 the method; this file says what happened when we ran it, why the first agents lost to the
 baseline, what fixed part of it, and what to try next. Symbols are as in `docs/notation.md`.
 
+## December 14 follow-up on Push-T
+
+- **Budget (E17–E21).** At 75-step goals on ten fresh evaluation seeds, 50 plans × 5
+  rounds with critic scoring reached 34.6% in 0.114 s per decision. The full baseline
+  reached 17.4% in 1.999 s. At 1,500 rollouts, 100 × 15 and 150 × 10 reached 47.6%
+  and 46.2% with the γ = 0.95 checkpoint. The difference between them is inconclusive.
+- **Terminal value (E19).** Keeping intermediate distance rewards but removing Q from
+  the score changed 75-step success from 46.2% to 12.6% and 25-step success from 59.6%
+  to 74.4%. The value helps on distant goals and hurts up close.
+- **Switching (E22–E23).** Recheck squared latent distance every 25 steps. Rank by
+  terminal distance up to 303.24 (validation cutoff) and by the critic objective above
+  it. Across equally weighted offsets, switching beat always critic with both checkpoints
+  (66.2% vs 52.7% and 61.5% vs 56.8%). At 25 steps plain CEM still won. The gain over
+  always critic at 75 steps was inconclusive on the second checkpoint.
+- See [the experiment log](experiments.md#e22-reconsider-the-scoring-rule-every-25-steps)
+  for the simulator comparisons and replay command. These are opt-in diagnostics.
+  The shared planner and defaults are unchanged. Next, repeat the fixed cutoff with
+  E15's other training seeds before generalizing beyond the two seed-0 checkpoints.
+
 ## Where things stand
 
 - Every stub is implemented and checked, on `main` since 2026-12-12 (branch `integrate-main`).
@@ -236,7 +255,7 @@ on 2026-12-12 and are recorded in `docs/algorithms.md`: c = q99 for new agents, 
 | Presentation figures | `figures/slides/`, made by the scripts in `outputs/slides/` |
 
 The four seed-0 checkpoints listed in the README are committed. Other files under
-`outputs/` are gitignored. E16 runs are under `woodm` on ROSIE, E14 and E15 runs and the
+`outputs/` are gitignored. E16–E23 runs are under `woodm` on ROSIE, E14 and E15 runs and the
 seed 1–2 agents under `grudzinskio`, and earlier runs under the original developer’s home.
 Use the shared figures and tables or rerun the configs if the raw files are unavailable.
 
