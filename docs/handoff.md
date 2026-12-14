@@ -1,6 +1,6 @@
 # Handoff: status, findings and next steps
 
-Last updated 2026-12-13. For a developer taking the project over. `docs/algorithms.md` specifies
+Last updated 2026-12-14. For a developer taking the project over. `docs/algorithms.md` specifies
 the method; this file says what happened when we ran it, why the first agents lost to the
 baseline, what fixed part of it, and what to try next. Symbols are as in `docs/notation.md`.
 
@@ -188,8 +188,9 @@ on 2026-12-12 and are recorded in `docs/algorithms.md`: c = q99 for new agents, 
    at 25 or 50-step goals.
 3. **Low compute at long goals: done for N = 50 (E12).** With the γ = 0.9 agent, critic only at
    N = 50 beats LeWM + CEM at N = 300 at 75-step goals (0.352 vs 0.188, p = 0.007) and ties it at
-   50; the actor's proposals add nothing on top of the critic. The I ∈ {5, 10} sweep at long
-   goals is still untested.
+   50. E16 tested 5 and 10 iterations at 75-step goals with γ = 0.95 and N = 300. Critic
+   scoring won at 10 (40.0% vs 18.8%, paired p = 0.0033). At 5 the gain was uncertain
+   (25.2% vs 13.6%, p = 0.061). Repeat 10 iterations with E15’s other training seeds.
 4. **A score that ignores intermediate distances.** With Eq. 11, J sums the distance after every
    block. A score of −C/s + γ^H min(Q₁, Q₂) keeps −C's ranking within the horizon and adds the
    critic's value beyond it. The diagnostic can test it offline from `plans.npz` before any
@@ -234,9 +235,10 @@ on 2026-12-12 and are recorded in `docs/algorithms.md`: c = q99 for new agents, 
 | Planner diagnostic | `scripts/diagnose_planners.py`, `src/pgcem/evaluation/diagnostics.py`, `configs/diagnose_planners/pusht_goal{25,50,75}[_reward_distance].yaml`; runs in `outputs/diagnose_planners/<config>/<timestamp>_<job>/` (`report.txt`, `summary.json`, `plans.npz`) |
 | Presentation figures | `figures/slides/`, made by the scripts in `outputs/slides/` |
 
-`outputs/` is gitignored. The trained agents and every run directory, the diagnostic's included,
-exist only on ROSIE under the original developer's home, except E14 and E15's runs and the
-seed 1–2 agents, which are under `grudzinskio`'s. Copy them, or rerun from the configs.
+The four seed-0 checkpoints listed in the README are committed. Other files under
+`outputs/` are gitignored. E16 runs are under `woodm` on ROSIE, E14 and E15 runs and the
+seed 1–2 agents under `grudzinskio`, and earlier runs under the original developer’s home.
+Use the shared figures and tables or rerun the configs if the raw files are unavailable.
 
 ## Practical notes
 

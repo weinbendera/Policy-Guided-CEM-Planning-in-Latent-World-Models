@@ -504,3 +504,37 @@ same goal distance (0.876 / 0.444 / 0.188, E3); **bold** marks a method above th
 - Training seed 0 scored highest in every row, so E10's numbers are optimistic; quote the
   three-seed means. γ = 0.95 is better than 0.9 for critic only in every seed and worse for SAC
   alone and proposals only, but these runs don't test that difference.
+
+## E16. Fewer CEM iterations at 75-step goals
+
+Does critic scoring still help when CEM gets fewer rounds to refine its plans? E13 varied
+the population. Here we keep 300 candidates and 30 elites and reduce the usual 30 rounds to
+5 or 10. Each plan covers 25 environment steps. Each trial has a 150-step budget.
+
+- **Runs** on 2026-12-14 at commit `b7f97cc` on ROSIE T4s. Jobs 313115–313124 ran 10 rounds,
+  313125–313134 ran 5. Each group alternates baseline and critic for seeds 1–5 in order.
+  Jobs 313133–313134 used `batch`, the others `teaching`. Run directories follow
+  `outputs/eval_planner/<config>/<timestamp>_<job>/`.
+- **Reproduce** with `slurm/gpu.sbatch scripts/eval_planner.py` as in the README, using
+  `--config-name=pusht_baseline_goal75` and `--config-name=pusht_critic_only_dist095_goal75`
+  with `seed=1` through `5`, `cem.num_iterations=5` or `10` and `evaluation.save_videos=false`.
+  The critic uses E10's distance reward, γ = 0.95, training seed 0, job 311667, best checkpoint.
+- [Analysis notebook](../notebooks/goal75_iterations.ipynb) and [slide](../figures/slides/pusht_goal75_iterations.png).
+  All four conditions used the same 50 test episode and start-step pairs within each seed.
+  Uncertainty is the 95% t interval across five evaluation seeds. Gains and two-sided tests
+  use paired differences. Times are mean seconds per decision, baseline then critic.
+
+| Rounds | Rollouts | Baseline | Critic only | Gain (percentage points) | Paired p | Seconds |
+|---|---|---|---|---|---|---|
+| 5 | 1,500 | 13.6 ± 7.1% | 25.2 ± 10.9% | +11.6 ± 12.5 | 0.0611 | 0.336 / 0.338 |
+| 10 | 3,000 | 18.8 ± 8.2% | 40.0 ± 5.3% | +21.2 ± 9.4 | 0.0033 | 0.659 / 0.683 |
+
+| Rounds | Baseline successes out of 50, seeds 1–5 | Critic successes out of 50, seeds 1–5 |
+|---|---|---|
+| 5 | 9, 5, 3, 7, 10 | 12, 17, 7, 17, 10 |
+| 10 | 14, 10, 5, 10, 8 | 19, 22, 20, 22, 17 |
+
+At 10 rounds the critic won in every seed. Of 250 paired trials, 71 succeeded only with
+the critic and 18 only with the baseline. At 5 rounds the interval for the gain includes
+zero. This tests the scoring rule as a whole with one checkpoint. E15 replicated the
+30-round result across training seeds. Replication at 10 rounds remains open.
