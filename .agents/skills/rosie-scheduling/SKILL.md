@@ -31,8 +31,12 @@ Known accounts:
 | `students` | Students, for coursework; the default account | `interactive` | 24 hours | 4 per user |
 | `undergrad_research` | Students granted undergraduate-research access | `normal` | The partition's max (7 days on `teaching`, 2 on `batch`, 21 on `dgx`) | No cap |
 
-Other accounts (faculty, staff, research groups) exist but aren't recorded here. Use what
-`sacctmgr` reports, and add a row to this table when you learn one.
+Other accounts (faculty, staff, research groups, clubs such as `AI_CLUB`) exist but aren't
+recorded here. Use what `sacctmgr` reports, and add a row to this table when you learn one.
+
+- `undergrad_research` isn't granted automatically: ask ROSIE's administrator (Dr. Retert, as of
+  December 2026) for access. It lifts `students`' limits of 4 running jobs and 1 day per job.
+- For research, use `undergrad_research`, not `AI_CLUB`, even if you have both.
 
 - If the user has more than one account, ask which one this project should use, unless the
   project's agent instructions already say. Coursework usually belongs on `students`.
@@ -68,13 +72,18 @@ submitting it.
 
 Which GPUs to use (local advice from ROSIE users, December 2026):
 
-- `dgx` (V100) is the usual choice for research compute; `teaching` (T4) for light work.
-- `dgxh100` (H100) is rarely free. Never hold it for more than one day; use `dgx` for long runs.
+- `teaching` (T4): fine when you need some GPU compute, but not much power.
+- `dgx` (V100): medium compute, and the partition research jobs use most. Use it for long runs.
+  PyTorch's CUDA 12.6 wheels support the V100 (sm_70; checked with torch 2.14).
+- `dgxh100` (H100): the most compute, but rarely free. If you do get it, never run on it for more
+  than one day; use `dgx` instead for anything longer.
 - `--test-only` estimates can be far too pessimistic when a large job array is queued (it said
   three weeks for a `dgx` job that `srun` started at once). To take whichever frees up first,
   list several partitions: `sbatch -p dgx,teaching ...` runs on the first that can start it.
 - Long-running `tmux` sessions on `dh-mgmt3` can get you removed from it. Batch jobs don't need
-  `tmux`; keep the login node for editing, submitting and monitoring.
+  `tmux`; keep the login node for editing, submitting and monitoring (see Monitoring).
+- One node, `dh-node12`, killed a user's other jobs on it when one of them ended (December 2026).
+  If jobs die with signal 9 for no reason, add `--exclude=dh-node12`.
 
 ## How Slurm counts CPUs here
 
@@ -170,6 +179,7 @@ A job ends at its time limit or on a node fault. For runs that may outlast one j
 ## Monitoring
 
 ```bash
+squeue --me                                                    # your jobs (plain `squeue`: everyone's)
 squeue -u $USER -o "%.10i %.20j %.9P %.18a %.8T %.10M %.10l %R"  # jobs, account, time used and limit
 tail -f slurm_logs/<job name>-<job id>.out                     # live log
 sacct -j <job id> --format=JobID,Elapsed,TotalCPU,MaxRSS,State # after (or during) a job
@@ -178,6 +188,21 @@ scancel <job id>
 
 There is no `seff` on ROSIE; use `sacct`. The last column of `squeue` gives the reason a job is
 pending (`Priority`, `Resources`, `QOSMaxJobsPerUserLimit`).
+
+**tmux** keeps a shell running on `dh-mgmt3` after you disconnect. Use it only for short
+interactive work there (watching logs, a quick `srun`): heavy or long-lived sessions on the login
+node can get you removed from it, and batch jobs keep running without it.
+
+| Action | Command |
+|---|---|
+| New session | `tmux new -s <name>` |
+| Detach (inside tmux) | `Ctrl+b`, then `d` |
+| List sessions | `tmux ls` |
+| Re-attach | `tmux attach -t <name>` |
+| End a session | `tmux kill-session -t <name>` |
+| Scroll back (inside tmux) | `Ctrl+b`, then `[`; `q` to leave |
+
+Sessions belong to one user on one host: re-attach from `dh-mgmt3` as the same user.
 
 **TensorBoard** (or any web UI) runs on a compute node, not the login node. Start it in a job,
 then forward the port: VS Code's port forwarding, or `ssh -L <port>:<node>:<port> <user>@dh-mgmt3`.
