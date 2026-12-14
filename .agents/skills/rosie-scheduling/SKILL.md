@@ -66,6 +66,16 @@ partition's max and the account's QOS limit. Live state: `sinfo -N -o "%N %c %G 
 `teaching` is often busy; `sbatch --test-only <script>` prints when a job would start without
 submitting it.
 
+Which GPUs to use (local advice from ROSIE users, December 2026):
+
+- `dgx` (V100) is the usual choice for research compute; `teaching` (T4) for light work.
+- `dgxh100` (H100) is rarely free. Never hold it for more than one day; use `dgx` for long runs.
+- `--test-only` estimates can be far too pessimistic when a large job array is queued (it said
+  three weeks for a `dgx` job that `srun` started at once). To take whichever frees up first,
+  list several partitions: `sbatch -p dgx,teaching ...` runs on the first that can start it.
+- Long-running `tmux` sessions on `dh-mgmt3` can get you removed from it. Batch jobs don't need
+  `tmux`; keep the login node for editing, submitting and monitoring.
+
 ## How Slurm counts CPUs here
 
 ROSIE uses `CR_CORE_MEMORY,CR_ONE_TASK_PER_CORE`: Slurm hands out whole physical cores, and
