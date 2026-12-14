@@ -421,3 +421,86 @@ same goal distance (0.876 / 0.444 / 0.188, E3); **bold** marks a method above th
   and ties from N = 100; at 25-step goals it loses from N = 50 up. The actor's proposals never
   help at 25 or 50-step goals and lower success when added to critic scoring; more of them is
   worse (at N = 300, N_π = 15 is the best count at every goal distance).
+
+## E14. LeWM + CEM with more replanning or a longer horizon
+
+- **Purpose:** check that the distance-reward agents' win at long goals (E10) comes from the
+  critic's value beyond the horizon, not from replanning more often or looking further ahead.
+  LeWM + CEM executes all 5 blocks of a plan before replanning, and SAC alone acts every block.
+  This was next experiment 1 in `docs/handoff.md`.
+- **Configs:** `pusht_baseline_goal50.yaml` and `pusht_baseline_goal75.yaml`, overriding
+  `planning.receding_horizon=1` (replan after every block), `planning.horizon=10` or
+  `planning.horizon=15` (still executing 5 blocks per plan). Everything else as in E3. Seeds 1–5.
+- **Runs:** jobs 312702–312731 (teaching partition, T4; commit f7028d6, run with an uncommitted
+  edit to a skill file only), each in its config's folder beside E3's runs. Run on ROSIE account
+  `grudzinskio`.
+- **Comparison runs:** p is paired by seed against our own rerun of LeWM + CEM on the same test
+  episodes (jobs 311294–311303, commit 67e9f05, `2026-12-12_*_job*` in the same folders):
+  0.448 ± 0.062 and 0.188 ± 0.051. E3's 0.444 at 50-step goals differs by one episode (GPU
+  nondeterminism, see E13). The episode and start-step lists of the two sets of runs were
+  checked to be identical.
+- **Results (2026-12-13):**
+
+| Variant | Plan blocks H | Blocks executed | 50-step goals | 75-step goals | Planning time per decision |
+|---|---|---|---|---|---|
+| LeWM + CEM (rerun of E3) | 5 | 5 | 0.448 ± 0.062 | 0.188 ± 0.051 | 1.9 s |
+| Replan every block | 5 | 1 | 0.316 ± 0.085 (p = 0.03) | 0.208 ± 0.080 (p = 0.63) | 2.0 s |
+| Longer horizon | 10 | 5 | 0.196 ± 0.069 (p = 3e-5) | 0.076 ± 0.041 (p = 0.005) | 4.1 s |
+| Longer horizon | 15 | 5 | 0.104 ± 0.098 (p = 3e-4) | 0.068 ± 0.038 (p = 0.001) | 6.3 s |
+
+- **Headline:** neither change closes the gap to critic only (0.480 / 0.436 at 75-step goals,
+  E10). Replanning every block ties the baseline at 75-step goals and loses at 50; a horizon of
+  10 or 15 blocks loses at both. Plain CEM gets worse the further it looks ahead, so the agents'
+  advantage is not what the baseline's 5-block horizon cuts off; it comes from the critic.
+  A longer horizon gives CEM 2–3× as many action dimensions to search with the same N = 300 and
+  lets the imagined rollout drift further; these runs don't separate the two causes.
+
+## E15. Distance-reward agents: two more training seeds
+
+- **Purpose:** every E10 result rests on one training run per agent. Train each distance-reward
+  agent twice more and evaluate every method at 75-step goals, where E10 found the gain. This
+  was next experiment 2 in `docs/handoff.md`.
+- **Configs:** `configs/train_sac/pusht_reward_distance_gamma09{0,5}.yaml` with `seed=1` or
+  `seed=2` (E10's runs are seed 0), unchanged otherwise. Evaluation:
+  `pusht_{sac_only,proposals_only,critic_only,guided_cem}_dist09{0,5}_goal75.yaml` with
+  `sac.run_directory=<new run>`, `checkpoint_best.pt`, seeds 1–5.
+- **Runs** (teaching partition, T4; commit f7028d6, run with an uncommitted edit to a skill file
+  only; ROSIE account `grudzinskio`):
+  - Frame-latent cache, job 312732 (1 h 04 min, `outputs/jobs/build_latent_cache.py`, not in
+    the repo; it calls `data.load_or_encode_frame_latents` as `train_sac.py` does).
+  - Training, all four on one node: jobs 312733 and 312754 (γ = 0.9, seeds 1 and 2), 312775 and
+    312796 (γ = 0.95, seeds 1 and 2); 4 h 34 min–4 h 42 min each.
+    `outputs/train_sac/pusht_reward_distance_gamma09{0,5}/2026-12-13_12-22-05_seed{1,2}`.
+  - Evaluation: the 20 jobs after each training job (312734–312753, 312755–312774,
+    312776–312795, 312797–312816), in each eval config's folder.
+- **Training:** all four ran 3000 iterations without divergence.
+
+| Agent | Training seed | Validation success after iteration 1000 | Best checkpoint |
+|---|---|---|---|
+| γ = 0.9 | 1 | 0.30–0.60, mean 0.49 | Iteration 1350 (0.60) |
+| | 2 | 0.20–0.65, mean 0.42 | Iteration 2050 (0.65) |
+| γ = 0.95 | 1 | 0.15–0.55, mean 0.35 | Iteration 1200 (0.55) |
+| | 2 | 0.15–0.50, mean 0.29 | Iteration 1350 (0.50) |
+
+- **Results (2026-12-13):** 75-step goals, N = 300, N_π = 15. Training seed 0 repeats E10. p is
+  paired by seed against the LeWM + CEM rerun of E14 (0.188 ± 0.051); **bold** marks p ≤ 0.05.
+  The last column is the mean over the three training seeds.
+
+| Method | Agent | Training seed 0 (E10) | Seed 1 | Seed 2 | Mean of 3 |
+|---|---|---|---|---|---|
+| LeWM + SAC | γ = 0.9 | **0.312 ± 0.038** | 0.276 ± 0.092 (p = 0.11) | **0.308 ± 0.072** (p = 0.006) | 0.299 |
+| | γ = 0.95 | **0.304 ± 0.077** | 0.200 ± 0.072 (p = 0.63) | 0.208 ± 0.097 (p = 0.70) | 0.237 |
+| Proposals only | γ = 0.9 | **0.380 ± 0.104** | **0.308 ± 0.065** (p = 0.01) | **0.332 ± 0.099** (p = 0.01) | 0.340 |
+| | γ = 0.95 | **0.312 ± 0.080** | **0.304 ± 0.054** (p = 0.002) | **0.256 ± 0.057** (p = 0.001) | 0.291 |
+| Critic only | γ = 0.9 | **0.436 ± 0.097** | **0.328 ± 0.106** (p = 0.03) | **0.396 ± 0.120** (p = 0.02) | 0.387 |
+| | γ = 0.95 | **0.480 ± 0.046** | **0.416 ± 0.087** (p = 0.005) | **0.436 ± 0.088** (p = 0.001) | 0.444 |
+| SAC-guided CEM | γ = 0.9 | **0.384 ± 0.059** | **0.304 ± 0.085** (p = 0.03) | **0.328 ± 0.072** (p = 0.002) | 0.339 |
+| | γ = 0.95 | **0.360 ± 0.056** | **0.328 ± 0.082** (p = 0.01) | **0.332 ± 0.105** (p = 0.03) | 0.340 |
+
+- **Headline:** the gain at 75-step goals holds across training seeds for every CEM-based method:
+  all 12 new method × agent × seed results beat LeWM + CEM. Critic only with γ = 0.95 is best in
+  every training seed (0.444 over three seeds, 2.4× the baseline). SAC alone does not replicate
+  reliably: three of its four new results are no better than the baseline.
+- Training seed 0 scored highest in every row, so E10's numbers are optimistic; quote the
+  three-seed means. γ = 0.95 is better than 0.9 for critic only in every seed and worse for SAC
+  alone and proposals only, but these runs don't test that difference.

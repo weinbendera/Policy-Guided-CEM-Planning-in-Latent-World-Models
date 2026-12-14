@@ -28,7 +28,9 @@ baseline, what fixed part of it, and what to try next. Symbols are as in `docs/n
   are diagnosed below; none of them is the world model being wrong on the data it was trained on.
   Retraining SAC with the distance reward fixed the main one (finding 2). With those agents every
   method beats LeWM + CEM at 75-step goals (critic only 0.480 vs 0.188), ties it at 50, and still
-  loses at 25.
+  loses at 25. Two more training seeds per agent (E15) replicate the 75-step gain for every
+  CEM-based method; over three seeds critic only with γ = 0.95 scores 0.444. Replanning every
+  block or a longer CEM horizon doesn't give the baseline the same gain (E14).
 - Action clipping (E9) and low-compute CEM (E11) were also tried. Neither helped.
 
 ## Results
@@ -50,8 +52,16 @@ confidence intervals, p-values and the final-checkpoint results. LeWM + CEM (no 
   (critic only, γ = 0.95, comes closest: 0.468 vs 0.444, p = 0.18), and nothing at 25-step goals.
 - With the progress reward, q99 proposals only came closest (0.436 and 0.180 at 50 and 75-step
   goals, not significantly different from the baseline).
-- Each distance-reward agent is a single training run. Its validation success is noisy (20
-  episodes every 50 iterations), and the best checkpoint is picked on it.
+- The table's distance-reward columns are each one training run (seed 0). Its validation
+  success is noisy (20 episodes every 50 iterations), and the best checkpoint is picked on it.
+  E15 trained each agent with seeds 1 and 2: at 75-step goals every CEM-based method still beats
+  LeWM + CEM with every new seed, but seed 0 was the luckiest in every row. Three-seed means:
+  critic only 0.387 (γ = 0.9) / 0.444 (γ = 0.95), guided CEM 0.339 / 0.340, proposals only
+  0.340 / 0.291, SAC alone 0.299 / 0.237 (SAC alone with γ = 0.95 is no better than the baseline
+  with the new seeds).
+- More replanning or a longer horizon (E14): LeWM + CEM replanning after every block scores
+  0.316 / 0.208 at 50 / 75-step goals; with H = 10 or 15 blocks it falls to 0.196 / 0.076 and
+  0.104 / 0.068. So the long-goal gain comes from the critic, not from the baseline's horizon.
 - The c = max column is a nearly untrained agent. Its trained (final) checkpoint scores 0.152
   with critic only and 0.088 guided at 25 steps. That the untrained critic does better is itself
   evidence for finding 2 below.
@@ -170,14 +180,12 @@ on 2026-12-12 and are recorded in `docs/algorithms.md`: c = q99 for new agents, 
 
 ## Recommended next experiments
 
-1. **Check that the long-goal win is value beyond the horizon, not replanning.** LeWM + CEM
-   executes all 5 blocks of a plan before replanning, and SAC alone acts every block. Run the
-   baseline at 50 and 75-step goals with `planning.receding_horizon: 1` and with a longer horizon
-   (H = 10 or 15 blocks). If either closes the gap to critic only, the agents' advantage comes from
-   what the baseline's horizon cuts off rather than from the critic. Cost: as one row of E3.
-2. **Train each distance-reward agent with 2 more seeds.** Every E10 result rests on one training
-   run per agent. Two more runs per agent (≈ 2.5 h each on a V100) and the 75-step evaluations would
-   show whether the gain holds across training seeds.
+1. **Check that the long-goal win is value beyond the horizon, not replanning: done (E14).**
+   Neither replanning every block nor H = 10 or 15 closes the gap; a longer horizon makes LeWM + CEM
+   worse. Untested: whether more samples or iterations would rescue the longer horizon.
+2. **Train each distance-reward agent with 2 more seeds: done for 75-step goals (E15).** The gain
+   holds for every CEM-based method in every training seed. The new agents are not yet evaluated
+   at 25 or 50-step goals.
 3. **Low compute at long goals: done for N = 50 (E12).** With the γ = 0.9 agent, critic only at
    N = 50 beats LeWM + CEM at N = 300 at 75-step goals (0.352 vs 0.188, p = 0.007) and ties it at
    50; the actor's proposals add nothing on top of the critic. The I ∈ {5, 10} sweep at long
@@ -220,14 +228,15 @@ on 2026-12-12 and are recorded in `docs/algorithms.md`: c = q99 for new agents, 
 | Setup, data, how LeWM plans, how to run | `README.md`, `AGENTS.md` |
 | Code | `src/pgcem/`; entry points `scripts/train_sac.py`, `scripts/eval_planner.py` |
 | Configs | `configs/train_sac/{pusht,pusht_action_scale_q99,pusht_reward_distance_gamma090,pusht_reward_distance_gamma095}.yaml`; `configs/eval_planner/pusht_<method>[_q99\|_dist090\|_dist095][_clip][_goal50\|_goal75].yaml` |
-| Trained agents | `outputs/train_sac/pusht/2026-12-04_01-41-10_307352` (c = max); `outputs/train_sac/pusht_action_scale_q99/2026-12-04_02-03-38_307468` (c = q99); `outputs/train_sac/pusht_reward_distance_gamma090/2026-12-12_22-10-07_311666` and `pusht_reward_distance_gamma095/2026-12-12_22-10-07_311667` (distance reward) |
+| Trained agents | `outputs/train_sac/pusht/2026-12-04_01-41-10_307352` (c = max); `outputs/train_sac/pusht_action_scale_q99/2026-12-04_02-03-38_307468` (c = q99); `outputs/train_sac/pusht_reward_distance_gamma090/2026-12-12_22-10-07_311666` and `pusht_reward_distance_gamma095/2026-12-12_22-10-07_311667` (distance reward, seed 0); `pusht_reward_distance_gamma09{0,5}/2026-12-13_12-22-05_seed{1,2}` (distance reward, seeds 1 and 2, E15; on ROSIE account `grudzinskio` only) |
 | Evaluation runs | `outputs/eval_planner/<config>/<timestamp>_<job>/metrics.json` |
 | Results notebook and figures | `notebooks/results.ipynb`, `figures/*.pdf` |
 | Planner diagnostic | `scripts/diagnose_planners.py`, `src/pgcem/evaluation/diagnostics.py`, `configs/diagnose_planners/pusht_goal{25,50,75}[_reward_distance].yaml`; runs in `outputs/diagnose_planners/<config>/<timestamp>_<job>/` (`report.txt`, `summary.json`, `plans.npz`) |
 | Presentation figures | `figures/slides/`, made by the scripts in `outputs/slides/` |
 
 `outputs/` is gitignored. The trained agents and every run directory, the diagnostic's included,
-exist only on ROSIE under the original developer's home. Copy them, or rerun from the configs.
+exist only on ROSIE under the original developer's home, except E14 and E15's runs and the
+seed 1–2 agents, which are under `grudzinskio`'s. Copy them, or rerun from the configs.
 
 ## Practical notes
 
