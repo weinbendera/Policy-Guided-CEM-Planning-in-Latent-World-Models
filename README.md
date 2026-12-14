@@ -10,9 +10,9 @@ beyond the 25-step horizon, so plans that need a detour lose out.
 
 We train a goal-conditioned Soft Actor-Critic (SAC) agent entirely inside a frozen,
 pretrained LeWM. Training uses Push-T with start states from the offline dataset
-and hindsight goals taken from later frames of the same trajectory. The reward is
-latent progress toward the goal, $r_t = d(z_t, z_g) - d(z_{t+1}, z_g)$. The agent
-then guides LeWM's CEM planner in two ways:
+and hindsight goals taken from later frames of the same trajectory. We tested
+latent progress, $r_t = d(z_t, z_g) - d(z_{t+1}, z_g)$, and a penalty for remaining
+distance, $r_t = -d(z_{t+1}, z_g)/270$. The agent guides LeWM's CEM planner in two ways:
 
 1. **Policy proposals.** Part of each CEM population is sampled from the SAC policy
    instead of a blind Gaussian.
@@ -23,7 +23,12 @@ $$J = \sum_{k=0}^{H-1} \gamma^k r_{t+k} + \gamma^H \min(Q_1, Q_2)(\hat z_{t+H}, 
 
 We compare LeWM + CEM (the baseline), LeWM + SAC alone and LeWM + SAC-guided CEM.
 Ablations use proposals only and critic scoring only. The main metric is success
-rate on held-out goals, reported as mean ± 95% CI over 5 seeds.
+rate on held-out goals, reported as mean ± 95% CI over 5 evaluation seeds.
+
+At 75-step goals, critic scoring alone with the distance reward and γ = 0.95
+reached **44.4%** success across three training seeds, compared with **18.8%**
+for LeWM + CEM. At 25-step goals the baseline won. See [E10 and E15](docs/experiments.md)
+for the per-seed results and [the diagnosis](docs/handoff.md) for why the reward matters.
 
 ## Repository layout
 
@@ -165,7 +170,8 @@ videos to `outputs/<script>/<experiment>/<timestamp>_<Slurm job id>/`.
 
 **Trained agents are in the repo.** The evaluations load these four checkpoints, committed
 at the paths the configs name (11.7 MB each; the training config is stored inside, so the
-file alone rebuilds the agent). With them, steps 3–5 run right after a clone, without step 1.
+file alone rebuilds the agent). After setup, skip steps 1 and 2 to evaluate or diagnose
+these agents. The raw evaluation and training logs for the notebook are not in the clone.
 
 | Agent | `checkpoint_best.pt` under `outputs/train_sac/` | Best iteration | Configs |
 |---|---|---|---|

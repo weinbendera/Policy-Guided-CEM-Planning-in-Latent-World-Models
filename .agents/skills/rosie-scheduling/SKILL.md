@@ -10,7 +10,7 @@ monitor there, but never train or benchmark on it. Every run goes through `sbatc
 `srun` (interactive) onto a compute node. Light work that only reads results (`ruff`, `--help`,
 looking at logs) is fine on the login node.
 
-Facts below were checked in October–November 2026. Cluster settings change; re-check with the
+Facts below were checked in October–December 2026. Cluster settings change. Recheck with the
 commands given when something doesn't match.
 
 ## First: find the user's account
@@ -21,7 +21,8 @@ before writing any script. List the user's accounts and their QOS limits:
 ```bash
 sacctmgr -nP show assoc user=$USER format=account,qos,defaultqos   # accounts you can use
 sacctmgr -nP show user $USER format=defaultaccount                 # the one used if you pass none
-sacctmgr -nP show qos format=name,maxwall,maxjobspu                # each QOS's limits
+sacctmgr -nP show qos format=name,maxwall,maxjobspu,maxsubmitpu,maxtrespu
+sacctmgr -nP show assoc user="$USER" format=account,maxjobs,maxsubmit,maxtres,grptres
 ```
 
 Known accounts:
@@ -29,7 +30,12 @@ Known accounts:
 | Account | Who has it | QOS | Time per job | Running jobs |
 |---|---|---|---|---|
 | `students` | Students, for coursework; the default account | `interactive` | 24 hours | 4 per user |
-| `undergrad_research` | Students granted undergraduate-research access | `normal` | The partition's max (7 days on `teaching`, 2 on `batch`, 21 on `dgx`) | No cap |
+| `undergrad_research` | Students granted undergraduate-research access | `normal` | Partition limit | No per-user QoS cap |
+| `ml_capstone` | Users granted ML capstone access | `normal` | Partition limit | No per-user QoS cap |
+
+On 2026-12-14, `normal` listed no per-user cap on running jobs, submitted jobs or GPUs.
+Partition limits, group allocations, priority and available hardware still apply. Request only
+the resources the job needs.
 
 Other accounts (faculty, staff, research groups, clubs such as `AI_CLUB`) exist but aren't
 recorded here. Use what `sacctmgr` reports, and add a row to this table when you learn one.
@@ -38,10 +44,12 @@ recorded here. Use what `sacctmgr` reports, and add a row to this table when you
   December 2026) for access. It lifts `students`' limits of 4 running jobs and 1 day per job.
 - For research, use `undergrad_research`, not `AI_CLUB`, even if you have both.
 
-- If the user has more than one account, ask which one this project should use, unless the
-  project's agent instructions already say. Coursework usually belongs on `students`.
+- For this project on ROSIE, use `ml_capstone` when granted and requested, even if the
+  Slurm default is `students`. Honor an explicit account choice or a configured
+  `SBATCH_ACCOUNT` after checking membership. Ask if the choice is still ambiguous.
 - Set the account in the user's environment, not in shared scripts, so one script serves
-  researchers with different accounts. Add to `~/.bashrc` on ROSIE:
+  researchers with different accounts. For a shell-wide default, add to `~/.bashrc` on ROSIE
+  before any early return for noninteractive shells:
   ```bash
   export SBATCH_ACCOUNT=<account>   # read by sbatch
   export SLURM_ACCOUNT=<account>    # read by srun
@@ -58,14 +66,13 @@ recorded here. Use what `sacctmgr` reports, and add a row to this table when you
 
 | Partition | Nodes | Per node | GPUs per node | Max time |
 |---|---|---|---|---|
-| `teaching` (default) | `dh-node[1-20]` | 36 cores / 72 threads, 358 GB | 4 × Tesla T4 (15 GB) | 7 days |
-| `batch` | `dh-node[1-20]` | same | same | 2 days |
-| `desktop` | `dh-node[1-20]` | same | same | 7 days |
+| `teaching` (default) | `dh-node[1-18]` | 36 cores / 72 threads, 358 GB | 4 × Tesla T4 (15 GB) | 7 days |
+| `batch` | `dh-node[1-20]` | as teaching or highmem | same | 2 days |
 | `highmem` | `dh-node[19-20]` | 36 cores / 72 threads, 717 GB | 4 × T4 | 7 days |
 | `dgx` | `dh-dgx1-[1-3]` | 40 cores / 80 threads, 478 GB | 8 × V100 | 21 days |
-| `dgxh100` | `dh-dgxh100-[1-2]` | 112 cores / 224 threads, 1.9 TB | 8 × H100 | 21 days |
+| `dgxh100` | `dh-dgxh100-[1-2]` | 112 cores / 224 threads, 1.9 TB | 8 or 4 × H100 | 21 days |
 
-`teaching`, `batch` and `desktop` are the same 20 nodes. A job's time limit is the smaller of the
+`batch` shares nodes with `teaching` and `highmem`. A job's time limit is the smaller of the
 partition's max and the account's QOS limit. Live state: `sinfo -N -o "%N %c %G %t"`.
 `teaching` is often busy; `sbatch --test-only <script>` prints when a job would start without
 submitting it.
@@ -118,11 +125,14 @@ uv sync --frozen
   can see its GPU, and on `dgx`/`dgxh100` that your build supports it:
   `srun -p teaching -c 2 --gpus=1 -t 5 .venv/bin/python -c "import torch; print(torch.cuda.get_device_name(0))"`
 - **Installing uv.** The snap package (`/snap/bin/uv`) fails with `cannot create user data
-  directory ... Permission denied`, because snap only writes under `/home/<user>` and ROSIE homes
-  are under `/home/ad.msoe.edu/`. Install a standalone copy instead and put `~/.local/bin` first
-  on `PATH` in `~/.profile`, then open a new login shell:
+  directory ... Permission denied` for nested ROSIE home directories. If the packaged
+  binary below runs directly, link it into an unused location on your path. Otherwise
+  install standalone uv. Keep `~/.local/bin` first on `PATH` in `~/.profile`.
   ```bash
-  python3 -m venv /tmp/uvtool && /tmp/uvtool/bin/pip install uv && cp /tmp/uvtool/bin/uv ~/.local/bin/
+  mkdir -p ~/.local/bin
+  /snap/astral-uv/current/bin/uv --version && ln -s /snap/astral-uv/current/bin/uv ~/.local/bin/uv
+  export PATH="$HOME/.local/bin:$PATH"
+  uv --version
   ```
 - **VS Code over SSH.** With the workspace opened at `~`, the Python extension may activate
   another project's venv in new terminals (`echo $VIRTUAL_ENV` shows which). Open the project

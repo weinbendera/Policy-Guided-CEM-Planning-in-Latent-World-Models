@@ -181,7 +181,7 @@ Docs:
 | `research-coding-style` | Topic rule | `.agents/rules/research-coding-style.md` (`paths:` `**/*.py`, `**/*.yaml`, `**/*.ipynb`) | All via `AGENTS.md`; Claude Code also auto-loads it | — (the spec it points to is `docs/algorithms.md` and `docs/notation.md`) |
 | `rl-research-repo-structure` | Topic rule | `.agents/rules/rl-research-repo-structure.md` (`paths:` `src/**`, `scripts/**`, `configs/**`, `notebooks/**`, `slurm/**`) | All via `AGENTS.md`; Claude Code also auto-loads it | — (generic for RL research repos; this repo's names are in `AGENTS.md` Layout) |
 | `agent-agnostic-repo-setup` | Skill | `.agents/skills/agent-agnostic-repo-setup/` | All | — (also in the maintainer's claude.ai account, so Claude Code lists it twice; this repo's copy is the source of truth) |
-| `rosie-scheduling` | Skill | `.agents/skills/rosie-scheduling/` | All | — (user- and project-agnostic: any ROSIE user can copy it into another repo) |
+| `rosie-scheduling` | Skill | `.agents/skills/rosie-scheduling/` | All | — (ROSIE account selection including `ml_capstone`, QoS limits, uv setup and job submission) |
 | Link script | Bridge | `.agents/scripts/link-agent-tools.sh` (copy of the setup skill's `assets/`) makes `.claude/skills/<name>` and `.claude/rules/<topic>.md`, local and gitignored | Claude Code | Claude Code reads skills only from `.claude/skills/` and auto-loads path-scoped rules only from `.claude/rules/` |
 
 ## Maintenance
