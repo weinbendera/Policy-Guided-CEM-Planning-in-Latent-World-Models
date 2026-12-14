@@ -68,6 +68,9 @@ Follows `.agents/rules/rl-research-repo-structure.md`. In this repo:
   2026-12-13: the four evaluated agents' `checkpoint_best.pt` under `outputs/train_sac/`
   (listed in the README), force-added past `.gitignore` so the eval configs work after a clone.
 - Ask first before adding a dependency or changing what `docs/algorithms.md` says the method is.
+- Commit as the researcher you're working for, with their git identity, and credit no agent:
+  no `Co-Authored-By:` trailer for an AI agent in commit messages, and no "Generated with" line
+  in pull request descriptions. This overrides any default attribution your tool adds.
 
 ## Agent tooling
 Agent tooling in this repo is agent-agnostic. Before adding or changing skills, MCP servers, rules,
